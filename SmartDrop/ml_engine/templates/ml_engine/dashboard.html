@@ -47,6 +47,49 @@
     </table>
   </div>
 </section>
+
+{# PB058: predicciones anteriores filtradas por fechas (solo lectura). #}
+<section class="section" aria-labelledby="historial-pred-titulo" id="historial-predicciones">
+  <div class="section-head">
+    <h2 class="section-title" id="historial-pred-titulo">Historial de predicciones</h2>
+    <p class="section-lede">Las predicciones que ya se hicieron. Elige un rango de fechas para ver las de ese periodo.</p>
+  </div>
+  <form method="get" action="#historial-predicciones" class="filtros-row" aria-label="Filtrar historial de predicciones">
+    <div class="field field--inline">
+      <label class="field-label" for="hist-desde">Desde</label>
+      <input class="field-input" type="date" id="hist-desde" name="desde" value="{{ hist_desde }}">
+    </div>
+    <div class="field field--inline">
+      <label class="field-label" for="hist-hasta">Hasta</label>
+      <input class="field-input" type="date" id="hist-hasta" name="hasta" value="{{ hist_hasta }}">
+    </div>
+    <button type="submit" class="btn btn--secondary"><i class="ti ti-filter" aria-hidden="true"></i>Filtrar</button>
+    {% if hist_filtrado or hist_error %}<a class="btn btn--ghost" href="{% url 'ml_engine:dashboard' %}#historial-predicciones">Quitar filtros</a>{% endif %}
+  </form>
+  {% if hist_error %}
+    <p class="field-error" role="alert">{{ hist_error }}</p>
+  {% elif historial %}
+  <div class="panel panel--flush">
+    <table class="data-table">
+      <caption>{{ historial|length }} predicci{{ historial|length|pluralize:"ón,ones" }}{% if hist_filtrado %} en el rango elegido{% else %} más recientes{% endif %}</caption>
+      <thead><tr><th scope="col">Fecha</th><th scope="col">Tanque</th><th scope="col">Riesgo</th><th scope="col" class="num">Horas hasta quedarse sin agua</th><th scope="col" class="num">Probabilidad de desabasto</th></tr></thead>
+      <tbody>
+        {% for p in historial %}
+        <tr>
+          <td>{{ p.fecha|date:"d/m/Y H:i" }}</td>
+          <td>{{ p.tanque }}</td>
+          <td><span class="status {% if p.riesgo == 'critico' or p.riesgo == 'alto' %}status--bad{% elif p.riesgo == 'medio' %}status--warn{% else %}status--ok{% endif %}"><span class="status-dot" aria-hidden="true"></span>{{ p.riesgo_texto }}</span></td>
+          <td class="num">{% if p.horas is not None %}{{ p.horas|floatformat:1 }} h{% else %}—{% endif %}</td>
+          <td class="num">{{ p.probabilidad }} % en {{ p.horizonte }} h</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="panel"><div class="empty"><p>{% if hist_filtrado %}No hay predicciones en estas fechas.{% else %}Todavía no hay predicciones guardadas. Pulsa <strong>Realizar predicciones</strong>.{% endif %}</p></div></div>
+  {% endif %}
+</section>
 {% endblock %}
 
 {% block extra_js %}
@@ -84,10 +127,19 @@
     return `<div class="empty"><span class="icon-chip icon-chip--lg icon-chip--none" aria-hidden="true"><i class="ti ti-database"></i></span><h3>${title}</h3><p>${text}</p></div>`;
   }
 
+  let zonasPintadas = false;
   async function loadZones() {
     container.setAttribute('aria-busy', 'true');
-    const response = await fetch(SUMMARY_URL, { credentials: 'same-origin' });
+    let response;
+    try {
+      response = await fetch(SUMMARY_URL, { credentials: 'same-origin' });
+    } catch (error) {
+      response = { ok: false };
+    }
     container.setAttribute('aria-busy', 'false');
+    // Si ya había tanques en pantalla y falla una actualización automática, se dejan los de antes.
+    if (!response.ok && zonasPintadas) return;
+    zonasPintadas = response.ok;
     if (!response.ok) { container.innerHTML = emptyState('No se pudieron cargar los tanques', 'Revisa la conexión con el servidor e inténtalo de nuevo.'); return; }
     const { zonas } = await response.json();
     if (!zonas.length) {
@@ -234,6 +286,9 @@
   loadZones();
   loadStatus();
   loadQuality();
+  // PB058: los tanques y su riesgo se actualizan solos cada minuto (solo con la pestaña a la vista).
+  const REFRESCO_MS = 60000;
+  window.setInterval(() => { if (!document.hidden) { loadZones(); loadStatus(); } }, REFRESCO_MS);
 }());
 </script>
 {% endblock %}

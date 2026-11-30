@@ -10,7 +10,8 @@
   <a href="{% url 'admin_consumo' %}?{{ consulta }}"><i class="ti ti-arrow-left" aria-hidden="true"></i> Consumo por usuario</a>
 </nav>
 
-<header class="page-head">
+<header class="page-head page-head--agua agua-escena">
+  {% include 'App/_agua_fondo.html' %}
   <div>
     <h1 class="page-title">{{ datos.usuario }}</h1>
     <p class="page-lede">
@@ -95,6 +96,8 @@
           <td class="num">{% widthratio item.m3 1 1000 %}</td>
           <td>{% if item.excede %}<span class="status status--bad"><span class="status-dot" aria-hidden="true"></span>Sobre el límite diario</span>{% elif item.m3 == 0 %}<span class="status status--none"><span class="status-dot" aria-hidden="true"></span>Sin consumo</span>{% else %}<span class="status status--ok"><span class="status-dot" aria-hidden="true"></span>Normal</span>{% endif %}</td>
         </tr>
+        {% empty %}
+        <tr><td colspan="4" class="muted vacio-dibujo">Todavía no hay consumo medido para esta vivienda en el periodo elegido.</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -105,7 +108,7 @@
 {% block extra_js %}
 {{ grafica|json_script:"datos-grafica-usuario" }}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js" integrity="sha384-FcQlsUOd0TJjROrBxhJdUhXTUgNJQxTMcxZe6nHbaEfFL1zjQ+bq/uRoBQxb0KMo" crossorigin="anonymous"></script>
-<script src="{% static 'App/js/sd_charts.js' %}?v=20261018-agua1"></script>
+<script src="{% static 'App/js/sd_charts.js' %}?v=20261130-2"></script>
 <script>
   (function () {
     const datos = JSON.parse(document.getElementById('datos-grafica-usuario').textContent);

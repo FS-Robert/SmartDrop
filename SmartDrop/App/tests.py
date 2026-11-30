@@ -1267,10 +1267,31 @@ class ReportesPrivadosTests(TestCase):
 		self.client.force_login(self.user)
 		datos = {'tipo_problema': 'fuga', 'descripcion': 'Fuga en la calle principal'}
 		with patch('App.views_reportes.supabase_client.select', return_value=[]):
+			# Solo se miran los guardados en la tabla reporte (también se crea el aviso a los admins, PB029).
+			def ultimo_reporte():
+				return [c for c in insert.call_args_list if c.args[0] == 'reporte'][-1].args[1]
 			self.client.post(reverse('reportes_panel'), datos)
-			self.assertNotIn('es_comunitario', insert.call_args.args[1])
+			self.assertNotIn('es_comunitario', ultimo_reporte())
 			self.client.post(reverse('reportes_comunidad'), datos)
-			self.assertIs(insert.call_args.args[1]['es_comunitario'], True)
+			self.assertIs(ultimo_reporte()['es_comunitario'], True)
+
+
+	@patch('App.views_reportes.supabase_client.insert', return_value={'id_reporte': 7})
+	def test_mensajes_del_reporte_como_pide_la_historia(self, insert):
+		# PB059: sin descripción no se guarda nada y se pide completar; con todo, sale el mensaje de éxito.
+		self.client.force_login(self.user)
+		with patch('App.views_reportes.supabase_client.select', return_value=[]):
+			vacio = self.client.post(reverse('reportes_panel'), {'tipo_problema': 'fuga', 'descripcion': ''}, follow=True)
+			self.assertContains(vacio, 'Por favor, complete todos los campos obligatorios')
+			insert.assert_not_called()
+			bien = self.client.post(reverse('reportes_panel'), {'tipo_problema': 'fuga', 'descripcion': 'Fuga en la calle principal'}, follow=True)
+		self.assertContains(bien, 'Reporte recibido correctamente')
+
+	def test_al_resolver_el_reporte_el_usuario_recibe_el_mensaje_de_la_historia(self):
+		from .views_reportes import _avisar_autor_del_reporte
+		with patch('App.views_reportes.supabase_client.insert', return_value={'id_alerta': 9}) as insert:
+			_avisar_autor_del_reporte(5, {'id_usuario': 40, 'tipo_problema': 'fuga', 'estado': 'en_proceso'}, 'resuelto', '')
+		self.assertIn('Su reporte ha sido atendido satisfactoriamente', insert.call_args_list[0].args[1]['mensaje'])
 
 
 class AdjuntosProtegidosTests(TestCase):

@@ -179,7 +179,7 @@
 {{ grafica_zonas|json_script:"datos-grafica-zonas" }}
 {{ grafica_dias|json_script:"datos-grafica-dias" }}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js" integrity="sha384-FcQlsUOd0TJjROrBxhJdUhXTUgNJQxTMcxZe6nHbaEfFL1zjQ+bq/uRoBQxb0KMo" crossorigin="anonymous"></script>
-<script src="{% static 'App/js/sd_charts.js' %}?v=20261018-agua1"></script>
+<script src="{% static 'App/js/sd_charts.js' %}?v=20261130-2"></script>
 <script>
   (function () {
     const zonas = JSON.parse(document.getElementById('datos-grafica-zonas').textContent);
@@ -198,7 +198,7 @@
       data: {
         labels: dias.etiquetas,
         datasets: [
-          { label: 'Consumo (m³)', data: dias.m3, borderColor: SDCharts.color('agua'), backgroundColor: SDCharts.alpha('agua', 0.15), fill: true, tension: 0.3, pointRadius: 2 },
+          { label: 'Consumo (m³)', data: dias.m3, borderColor: SDCharts.color('agua'), backgroundColor: SDCharts.degradado('agua'), fill: true, tension: 0.3 },
           { label: 'Límite diario de la comunidad', data: dias.m3.map(() => dias.limite_dia), borderColor: SDCharts.color('bad-dot'), borderDash: [6, 4], pointRadius: 0, fill: false },
         ],
       },
@@ -206,7 +206,7 @@
     });
     graficaDias.$sdRecolor = () => {
       graficaDias.data.datasets[0].borderColor = SDCharts.color('agua');
-      graficaDias.data.datasets[0].backgroundColor = SDCharts.alpha('agua', 0.15);
+      graficaDias.data.datasets[0].backgroundColor = SDCharts.degradado('agua');
       graficaDias.data.datasets[1].borderColor = SDCharts.color('bad-dot');
     };
   }());

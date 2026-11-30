@@ -283,3 +283,15 @@
 .cortes-datos dd { margin: var(--s-1) 0 0; font-size: 1.25em; font-weight: 600; }
 .cortes-nota { margin-top: var(--s-4); font-size: .85em; }
 .reporte-zona { font-size: .85em; margin-top: var(--s-1); }
+
+/* PB061: botones "Atender" y "Abrir" juntos en la fila del reporte */
+.reporte-acciones {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s-2);
+}
+
+.form-atender {
+  margin: 0;
+}

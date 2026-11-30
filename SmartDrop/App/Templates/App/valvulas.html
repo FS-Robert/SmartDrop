@@ -6,7 +6,8 @@
 
 {% block content %}
 <div class="valves-page">
-<header class="page-head">
+<header class="page-head page-head--agua agua-escena">
+  {% include 'App/_agua_fondo.html' %}
   <div>
     <h1 class="page-title">Electroválvulas</h1>
     <p class="page-lede">Abre o cierra el paso de agua de cada válvula conectada. Cada cambio pide confirmación y queda registrado.</p>
@@ -63,6 +64,7 @@
             <span class="status status--lg status--none badge"><span class="status-dot" aria-hidden="true"></span>{{ valvula.estado_actual|default:'Desconocida'|sentence }}</span>
           {% endif %}
         </div>
+        <p class="valve-updated" data-valve-updated aria-live="off"><i class="ti ti-refresh" aria-hidden="true"></i>Actualizado hace <span class="num" data-valve-updated-seconds>0</span> segundos</p>
 
         <p class="valve-open-info" data-valve-open-info="{{ valvula.id_valvula }}" data-open-since="{% if valvula.estado_actual|lower == 'abierta' %}{{ valvula.ultima_apertura|default:'' }}{% endif %}">{% if valvula.estado_actual|lower == 'abierta' and valvula.ultima_apertura %}<i class="ti ti-clock" aria-hidden="true"></i>Abierta a las <time class="num" datetime="{{ valvula.ultima_apertura }}">{{ valvula.ultima_apertura|hora_local }}</time> · lleva <span class="valve-open-elapsed num">{{ valvula.segundos_abierta|duracion_texto }}</span>{% elif valvula.ultimo_tiempo_abierta %}<i class="ti ti-history" aria-hidden="true"></i>Estuvo abierta: <span class="num">{{ valvula.ultimo_tiempo_abierta|duracion_texto }}</span>{% if valvula.ultimo_cierre %} (cerrada a las {{ valvula.ultimo_cierre|hora_local }}){% endif %}{% endif %}</p>
 
@@ -237,7 +239,7 @@
 {{ estadisticas.labels_dias|json_script:"valvulas-labels-dias" }}
 {{ estadisticas.aperturas_dias|json_script:"valvulas-aperturas-dias" }}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js" integrity="sha384-FcQlsUOd0TJjROrBxhJdUhXTUgNJQxTMcxZe6nHbaEfFL1zjQ+bq/uRoBQxb0KMo" crossorigin="anonymous"></script>
-<script src="{% static 'App/js/sd_charts.js' %}?v=20261018-agua1"></script>
+<script src="{% static 'App/js/sd_charts.js' %}?v=20261130-2"></script>
 <script>
   const TIMER_MIN_SECONDS = 5;
   const TIMER_MAX_SECONDS = 120;
@@ -482,6 +484,56 @@
       item.disabled = true;
     });
   }
+
+  // El estado de las válvulas se revisa solo cada 5 segundos (PB049): si alguien la abre o cierra
+  // desde la app, el temporizador o el cierre automático, la tarjeta cambia sin recargar la página.
+  let ultimaRevision = Date.now();
+  let revisando = false;
+
+  function textoEstado(fila) {
+    return (fila?.querySelector('.badge')?.textContent || '').trim().toLowerCase();
+  }
+
+  async function revisarEstadoValvulas() {
+    if (revisando || document.hidden) return;
+    revisando = true;
+    try {
+      const response = await fetch(window.location.href, {
+        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'text/html' },
+        cache: 'no-store',
+      });
+      if (!response.ok) return;
+      const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+      doc.querySelectorAll('[data-valve-status]').forEach((filaNueva) => {
+        const id = filaNueva.dataset.valveStatus;
+        const fila = document.querySelector(`[data-valve-status="${id}"]`);
+        const card = fila?.closest('.valve-card');
+        if (!card) return;
+        const estado = textoEstado(filaNueva);
+        if (estado === textoEstado(fila)) return;
+        const isOpen = estado === 'abierta';
+        const infoNueva = doc.querySelector(`[data-valve-open-info="${id}"]`);
+        setStatusPill(card, isOpen, isOpen ? 'Abierta' : 'Cerrada');
+        updateOpenInfo(card, isOpen, infoNueva?.dataset.openSince || '');
+        const openButton = card.querySelector('.valve-button-open');
+        const closeButton = card.querySelector('.valve-button-close');
+        if (openButton) openButton.disabled = isOpen;
+        if (closeButton) closeButton.disabled = !isOpen;
+        aplicarBloqueo(card);
+      });
+      ultimaRevision = Date.now();
+    } catch (error) {
+      console.warn('No se pudo revisar el estado de las válvulas.', error);
+    } finally {
+      revisando = false;
+    }
+  }
+
+  setInterval(revisarEstadoValvulas, 5000);
+  setInterval(() => {
+    const segundos = Math.max(0, Math.round((Date.now() - ultimaRevision) / 1000));
+    document.querySelectorAll('[data-valve-updated-seconds]').forEach((item) => { item.textContent = segundos; });
+  }, 1000);
 
   function updateValveStatus(card, result) {
     const isOpen = result.estado_nuevo === 'abierta';

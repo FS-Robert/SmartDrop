@@ -253,6 +253,20 @@
   connectWebSocket();
 
   // Envío de mensajes asíncrono
+  // Aviso visible cuando un mensaje no se pudo enviar (antes solo volvía el texto a la caja, sin explicar nada).
+  function avisoChat(texto) {
+    let aviso = document.getElementById('chat-aviso');
+    if (!aviso) {
+      aviso = document.createElement('p');
+      aviso.id = 'chat-aviso';
+      aviso.className = 'field-error';
+      aviso.setAttribute('role', 'alert');
+      chatForm.after(aviso);
+    }
+    aviso.textContent = texto;
+    aviso.hidden = !texto;
+  }
+
   if (chatForm && chatInput) {
     chatForm.addEventListener('submit', async function (e) {
       e.preventDefault();
@@ -276,13 +290,16 @@
           });
           const data = await resp.json();
           if (data.ok && data.mensaje) {
+            avisoChat('');
             appendMessage(data.mensaje);
             if (data.mensaje.id_mensaje) lastId = Math.max(lastId, data.mensaje.id_mensaje);
-          } else if (!chatInput.value) {
-            chatInput.value = texto;  // No se envió: se devuelve el texto para reintentar.
+          } else {
+            if (!chatInput.value) chatInput.value = texto;  // No se envió: se devuelve el texto para reintentar.
+            avisoChat(data.error || 'No se pudo enviar el mensaje. Revisa tu conexión y toca Enviar otra vez.');
           }
         } catch (err) {
           if (!chatInput.value) chatInput.value = texto;
+          avisoChat('No se pudo enviar el mensaje. Revisa tu conexión y toca Enviar otra vez.');
           console.error('Error enviando mensaje:', err);
         }
       }

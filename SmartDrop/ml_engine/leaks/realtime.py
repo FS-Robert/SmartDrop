@@ -53,8 +53,48 @@ def segundos_flujo():
     return _ajuste('LEAK_RT_FLOW_SECONDS', 20.0)
 
 
+UMBRAL_PRESION_CLAVE = 'umbral_presion_kpa'
+UMBRAL_PRESION_MIN = 0.5
+UMBRAL_PRESION_MAX = 500.0
+_UMBRAL_CACHE_SEGUNDOS = 30
+_umbral_cache = {'valor': None, 'hasta': None}
+
+
 def umbral_presion():
+    """Umbral de presión (kPa) para "Fuga Crítica por Presión" (PB060).
+
+    Primero el valor que guardó el administrador en la página de fugas; si no hay, el de settings.
+    Se recuerda 30 s porque se consulta con cada lectura (cada 2 s) y no hace falta ir a la base cada vez.
+    """
+    ahora = timezone.now()
+    if _umbral_cache['hasta'] and ahora < _umbral_cache['hasta']:
+        guardado = _umbral_cache['valor']
+    else:
+        guardado = _umbral_guardado()
+        _umbral_cache.update(valor=guardado, hasta=ahora + timedelta(seconds=_UMBRAL_CACHE_SEGUNDOS))
+    if guardado is not None:
+        return float(guardado)
     return _ajuste('LEAK_RT_PRESSURE_THRESHOLD_KPA', 5.0)
+
+
+def _umbral_guardado():
+    try:
+        from App.models import AjusteComunidad
+
+        return AjusteComunidad.objects.filter(clave=UMBRAL_PRESION_CLAVE).values_list('valor', flat=True).first()
+    except Exception:
+        # Si la base no responde, el detector sigue con el valor de settings.
+        logger.exception('No se pudo leer el umbral de presión guardado')
+        return None
+
+
+def guardar_umbral_presion(valor, usuario=None):
+    from App.models import AjusteComunidad
+
+    AjusteComunidad.objects.update_or_create(
+        clave=UMBRAL_PRESION_CLAVE, defaults={'valor': float(valor), 'id_usuario': usuario})
+    _umbral_cache.update(valor=None, hasta=None)
+    logger.warning('Umbral de presión cambiado a %s kPa por %s', valor, usuario)
 
 
 def caida_presion():
@@ -83,6 +123,7 @@ def reiniciar():
     with _lock:
         _estado.clear()
         _estados_sensor.clear()
+    _umbral_cache.update(valor=None, hasta=None)
 
 
 # ── Modo de Prueba Nocturna ──────────────────────────────────────────────────

@@ -7,7 +7,8 @@
 {% block content %}
 <!-- PB054: el operador escribe a mano el consumo y el nivel cuando un sensor no está disponible.
      Se guarda en la tabla registro_manual, aparte de las lecturas de los sensores. -->
-<header class="page-head">
+<header class="page-head page-head--agua agua-escena">
+  {% include 'App/_agua_fondo.html' %}
   <div>
     <h1 class="page-title">Registro manual</h1>
     <p class="page-lede">Anota a mano el consumo y el nivel del tanque cuando un sensor no esté disponible. Estos datos se guardan aparte y no cambian lo que miden los sensores.</p>

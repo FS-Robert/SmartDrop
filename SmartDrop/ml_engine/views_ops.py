@@ -25,6 +25,7 @@ from ml_engine.views_api import AdminOnlyAPIView
 logger = logging.getLogger(__name__)
 
 ALERT_LIMIT = 50
+ESTADOS_ATENDIDA = ('resuelta', 'descartada')
 
 
 class PredictionRunView(AdminOnlyAPIView):
@@ -127,6 +128,9 @@ def _alert_payload(alerta, notificacion):
         'id_notificacion': notificacion.get('id_notificacion') if notificacion else None,
         'fecha': alerta.get('fecha_creacion'),
         'prioridad': alerta.get('prioridad'),
+        # Una fuga "atendida" sale de la lista de fugas activas del panel (PB034).
+        'estado': alerta.get('estado_confirmacion') or 'pendiente',
+        'atendida': alerta.get('estado_confirmacion') in ESTADOS_ATENDIDA,
         'mensaje': alerta.get('mensaje'),
         'nic': vivienda.get('nic'),
         'direccion': vivienda.get('direccion'),
@@ -219,6 +223,45 @@ class LeakAlertsReadView(AdminOnlyAPIView):
         return Response({'ok': True})
 
 
+class PredictionHistoryView(AdminOnlyAPIView):
+    """GET /v1/ml/predictions/history/?desde=AAAA-MM-DD&hasta=AAAA-MM-DD — predicciones anteriores (PB058).
+
+    La usa la app; la web muestra lo mismo en Predicción de suministro. Solo lee, no calcula nada nuevo.
+    """
+
+    def get(self, request):
+        from ml_engine.views_web import historial_predicciones
+        datos = historial_predicciones(request.query_params)
+        if datos['hist_error']:
+            return Response({'error': datos['hist_error']}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'predicciones': [{
+            'fecha': p['fecha'], 'tanque': p['tanque'], 'nivel_riesgo': p['riesgo'],
+            'riesgo_texto': p['riesgo_texto'], 'horas_hasta_desabasto': p['horas'],
+            'probabilidad': p['probabilidad'], 'horizonte_horas': p['horizonte'],
+        } for p in datos['historial']]})
+
+
+class LeakAlertAttendView(AdminOnlyAPIView):
+    """POST /v1/ml/leaks/alerts/<id>/atendida — el administrador marca una fuga como atendida (PB034).
+
+    Solo cambia el estado de ese aviso a "resuelta"; no toca sensores, válvulas ni el análisis.
+    """
+
+    def post(self, request, alert_id):
+        try:
+            actualizada = supabase_client.update(
+                'alerta', {'estado_confirmacion': 'resuelta'},
+                {'id_alerta': f'eq.{int(alert_id)}', 'tipo_alerta': 'eq.fuga'},
+                return_representation=True,
+            )
+        except supabase_client.SupabaseError:
+            logger.exception('No se pudo marcar como atendida la alerta de fuga %s', alert_id)
+            return Response({'error': 'No se pudo guardar. Inténtalo de nuevo.'}, status=status.HTTP_502_BAD_GATEWAY)
+        if not actualizada:
+            return Response({'error': 'Ese aviso de fuga ya no existe.'}, status=status.HTTP_404_NOT_FOUND)
+        return Response({'ok': True, 'id_alerta': int(alert_id), 'estado': 'resuelta'})
+
+
 class LeakNightTestModeView(AdminOnlyAPIView):
     """GET/POST /v1/ml/leaks/night-test-mode — "Modo de Prueba Nocturna" del detector en vivo (PB026).
 
@@ -236,6 +279,35 @@ class LeakNightTestModeView(AdminOnlyAPIView):
         realtime.cambiar_modo_prueba(activo, queries.owner_id(request.user))
         return Response(_estado_modo_prueba())
 
+
+class LeakPressureThresholdView(AdminOnlyAPIView):
+    """GET/POST /v1/ml/leaks/pressure-threshold — "Umbral de Alerta de Presión" (PB060).
+
+    POST body: {"umbral_kpa": 5.0}. Por debajo de ese valor (con caída brusca y flujo constante) se
+    registra "Fuga Crítica por Presión". Se guarda en los ajustes de la comunidad.
+    """
+
+    def get(self, request):
+        return Response(_estado_umbral())
+
+    def post(self, request):
+        try:
+            valor = float(str(request.data.get('umbral_kpa', '')).replace(',', '.'))
+        except (TypeError, ValueError):
+            valor = None
+        if valor is None or valor != valor or not (realtime.UMBRAL_PRESION_MIN <= valor <= realtime.UMBRAL_PRESION_MAX):
+            return Response({'error': f'Escribe un umbral entre {realtime.UMBRAL_PRESION_MIN:g} y '
+                                      f'{realtime.UMBRAL_PRESION_MAX:g} kPa.'}, status=status.HTTP_400_BAD_REQUEST)
+        realtime.guardar_umbral_presion(round(valor, 2), queries.owner_id(request.user))
+        return Response({**_estado_umbral(), 'mensaje': 'Umbral de presión guardado.'})
+
+
+def _estado_umbral():
+    return {
+        'umbral_kpa': realtime.umbral_presion(),
+        'minimo_kpa': realtime.UMBRAL_PRESION_MIN,
+        'maximo_kpa': realtime.UMBRAL_PRESION_MAX,
+    }
 
 def _estado_modo_prueba():
     return {

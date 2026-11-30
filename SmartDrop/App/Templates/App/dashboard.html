@@ -106,7 +106,7 @@
       <span class="status status--{{ tanque.estado_amigable|estado_css }}"><span class="status-dot" aria-hidden="true"></span>{{ tanque.porcentaje|floatformat:0 }} %</span>
       <p class="vital-msg friendly-view friendly-message" style="display: block;">{{ tanque.mensaje_amigable }}</p>
       <p id="dashboard-tank-exact" class="tile-value exact-view exact-value" style="display: none;">{{ tanque.porcentaje }} <span class="tile-unit">%</span></p>
-      <div class="meter tank-bar-wrap" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ tanque.porcentaje }}" aria-label="Nivel del tanque">
+      <div class="meter tank-bar-wrap"{% if tanque.estado_amigable|estado_css == 'bad' %} data-gotita-animo="preocupada"{% endif %} role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ tanque.porcentaje }}" aria-label="Nivel del tanque">
         <span class="meter-fill meter-fill--agua tank-bar" style="width: {{ tanque.porcentaje }}%;"></span>
       </div>
     </a>

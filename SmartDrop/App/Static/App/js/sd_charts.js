@@ -5,6 +5,7 @@
  *   SDCharts.color('agua')          -> valor del token --c-agua (sirve en modo claro y oscuro)
  *   SDCharts.alpha('agua', 0.15)    -> el mismo color con transparencia
  *   SDCharts.series(i)              -> color de la serie i (agua, añil, ok, sol)
+ *   SDCharts.degradado('agua')      -> relleno que se desvanece hacia abajo (para áreas de líneas)
  * Si el tema cambia (data-theme / clase dark-mode), las gráficas existentes se repintan.
  */
 (function () {
@@ -44,7 +45,14 @@
     d.maintainAspectRatio = false;
     // Las gráficas se dibujan con calma al aparecer (nada de movimiento si el usuario lo pidió).
     const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    d.animation = calm ? false : { duration: 900, easing: 'easeOutQuart' };
+    // Se cambian solo la duración y la curva: reemplazar todo el objeto rompía la gráfica al cambiar
+    // de Día/Semana/Mes con el mouse encima ("this._fn is not a function").
+    if (calm) {
+      d.animation = false;
+    } else {
+      d.animation.duration = 900;
+      d.animation.easing = 'easeOutQuart';
+    }
     d.elements.line.borderWidth = 2.5;
     d.elements.line.tension = 0.35;
     d.elements.point.radius = 0;
@@ -66,6 +74,24 @@
     d.scale.grid.color = color('line');
     d.scale.border.display = false;
     d.scale.ticks.color = color('ink-3');
+    // Al pasar el dedo o el mouse se ve el dato más cercano, sin tener que atinarle al punto.
+    d.interaction = { mode: 'index', intersect: false };
+    d.elements.point.hoverBorderWidth = 3;
+    d.elements.point.hoverBorderColor = color('surface');
+  }
+
+  // Relleno del área: color fuerte arriba que se va desvaneciendo hacia abajo (igual que en la app).
+  function degradado(name, fuerza) {
+    const arriba = typeof fuerza === 'number' ? fuerza : 0.3;
+    return (context) => {
+      const chart = context.chart;
+      const area = chart.chartArea;
+      if (!area) return alpha(name, arriba / 2);
+      const relleno = chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
+      relleno.addColorStop(0, alpha(name, arriba));
+      relleno.addColorStop(1, alpha(name, 0));
+      return relleno;
+    };
   }
 
   applyDefaults();
@@ -73,6 +99,7 @@
   window.SDCharts = {
     color,
     alpha,
+    degradado,
     series(i) { return color(SERIES[i % SERIES.length]); },
     refresh() {
       applyDefaults();

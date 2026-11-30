@@ -2,7 +2,7 @@
 {% load static sd_ui %}
 {% block title %}Problemas reportados{% endblock %}
 {% block nav_admin_reportes %}active{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'App/css/pages/admin.css' %}?v=20261127-pb042">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'App/css/pages/admin.css' %}?v=20261130-pb061">{% endblock %}
 
 {% block content %}
 <header class="page-head reportes-heading">
@@ -115,9 +115,22 @@
         <td><span class="prio prio--{{ reporte.prioridad|default:'media' }} badge-prio-{{ reporte.prioridad|default:'media' }}">{{ reporte.prioridad|default:'media'|capfirst }}</span></td>
         <td class="num">{% if reporte.n_adjuntos %}<span class="nowrap"><i class="ti ti-paperclip" aria-hidden="true"></i> {{ reporte.n_adjuntos }}</span>{% else %}<span class="muted">Ninguno</span>{% endif %}</td>
         <td class="num">
+          <div class="reporte-acciones">
+          {% if reporte.estado == 'pendiente' %}
+          {# PB061: "Atender" pasa el reporte a En proceso sin salir de la lista #}
+          <form method="post" action="{% url 'admin_reporte_update' reporte.id_reporte %}" class="form-atender">
+            {% csrf_token %}
+            <input type="hidden" name="estado" value="en_proceso">
+            <input type="hidden" name="volver" value="{{ request.get_full_path }}">
+            <button type="submit" class="btn btn--primary btn--sm btn-atender" aria-label="Atender el reporte {{ reporte.id_reporte }}">
+              <i class="ti ti-check" aria-hidden="true"></i>Atender
+            </button>
+          </form>
+          {% endif %}
           <a href="{% url 'reporte_detalle' reporte.id_reporte %}" class="btn btn--secondary btn--sm btn-ver">
             Abrir{% if reporte.sin_leer %} <span class="count-badge badge-sin-leer" aria-label="{{ reporte.sin_leer }} mensajes sin leer">{{ reporte.sin_leer }}</span>{% endif %}
           </a>
+          </div>
         </td>
       </tr>
       {% endfor %}

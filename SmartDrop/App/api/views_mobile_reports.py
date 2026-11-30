@@ -14,10 +14,12 @@ from rest_framework.views import APIView
 from .. import supabase_client
 from ..queries import is_admin as _es_admin, owner_id as _user_id, run_parallel
 from ..views_reportes import (
+    CAMPOS_OBLIGATORIOS,
     ESTADO_LABEL,
     MAX_ADJUNTOS,
     MAX_ADJUNTOS_POR_REPORTE,
     MAX_MENSAJE,
+    REPORTE_RECIBIDO,
     contar_adjuntos,
     _adjuntos_por_reporte as _adjuntos_map,
     _guardar_adjuntos,
@@ -25,6 +27,8 @@ from ..views_reportes import (
     _marcar_leidos,
     _tipo_meta,
     _usuarios_por_id,
+    avisar_admins_reporte_nuevo,
+    _avisar_autor_del_reporte,
 )
 from .permissions import IsAuthenticatedUser
 from ..seguridad import LimiteAPI
@@ -109,6 +113,8 @@ class MobileReportesView(APIView):
         ubicacion = (data.get('ubicacion') or '').strip()
         zona = (data.get('zona') or '').strip()
 
+        if not tipo or not descripcion:
+            return Response({'ok': False, 'error': CAMPOS_OBLIGATORIOS}, status=status.HTTP_400_BAD_REQUEST)
         if tipo not in _tipo_meta():
             return Response({'ok': False, 'error': 'tipo_problema no válido'}, status=status.HTTP_400_BAD_REQUEST)
         if len(descripcion) < 10:
@@ -133,6 +139,7 @@ class MobileReportesView(APIView):
             return Response({'ok': False, 'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
         reporte_id = (row or {}).get('id_reporte')
+        avisar_admins_reporte_nuevo(reporte_id, payload.get('tipo_problema'), payload.get('descripcion'), payload.get('id_usuario'))
         adjuntos = request.FILES.getlist('adjuntos')[:MAX_ADJUNTOS]
         guardados, errores = _guardar_adjuntos(reporte_id, adjuntos) if adjuntos else (0, [])
         if guardados:
@@ -142,6 +149,7 @@ class MobileReportesView(APIView):
 
         return Response({
             'ok': True,
+            'mensaje': REPORTE_RECIBIDO,
             'reporte': _serialize_reporte(row or payload, _adjuntos_map([reporte_id])),
             'adjuntos_guardados': guardados,
             'adjuntos_errores': errores,
@@ -224,6 +232,37 @@ class MobileReporteDetalleView(APIView):
             return Response({'ok': False, 'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
         return Response({'ok': True, 'mensaje': row}, status=status.HTTP_201_CREATED)
 
+
+
+class MobileReporteAtenderView(APIView):
+    """PB061: POST del admin para "Atender" un reporte: pasa de Pendiente a En proceso y avisa al autor."""
+    permission_classes = [IsAuthenticatedUser]
+    throttle_classes = [LimiteAPI, UserApiThrottle]
+    limite_alcance = 'mensajes'  # mismo límite que el chat: atender no gasta el cupo de reportes nuevos
+    limite_por = 'usuario'
+
+    def post(self, request, reporte_id):
+        if not _es_admin(request.user):
+            return Response({'ok': False, 'error': 'Solo un administrador puede atender reportes.'},
+                            status=status.HTTP_403_FORBIDDEN)
+        try:
+            rows = supabase_client.select('reporte', '*', {'id_reporte': f'eq.{reporte_id}', 'limit': '1'})
+            if not rows:
+                return Response({'ok': False, 'error': 'no_encontrado'}, status=status.HTTP_404_NOT_FOUND)
+            reporte = rows[0]
+            if reporte.get('estado') != 'pendiente':
+                return Response({'ok': True, 'estado': reporte.get('estado'),
+                                 'mensaje': 'Este reporte ya estaba siendo atendido.'})
+            supabase_client.update('reporte', {'estado': 'en_proceso'}, {'id_reporte': f'eq.{reporte_id}'})
+            supabase_client.insert('reporte_mensaje', {
+                'id_reporte': reporte_id,
+                'id_usuario': _user_id(request.user),
+                'mensaje': f'El equipo cambió el estado del reporte a: {ESTADO_LABEL["en_proceso"]}.',
+            })
+        except supabase_client.SupabaseError as exc:
+            return Response({'ok': False, 'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+        _avisar_autor_del_reporte(reporte_id, reporte, 'en_proceso', '')
+        return Response({'ok': True, 'estado': 'en_proceso', 'mensaje': 'Reporte en proceso.'})
 
 class MobileReporteAdjuntarView(APIView):
     """POST multipart: agregar evidencias a un reporte propio."""

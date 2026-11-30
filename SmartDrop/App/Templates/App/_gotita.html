@@ -145,6 +145,28 @@
     </div>
   </section>
 
+  <!-- Presentación: para que el usuario (también una persona mayor) sepa quién es Gotita y que puede hablarle.
+       Sale las primeras veces hasta que la abre o toca "Ahora no". La maneja gotita_presentacion.js. -->
+  <div class="gotita-presentacion" id="gotita-presentacion" role="dialog" aria-labelledby="gotita-presentacion-titulo" aria-describedby="gotita-presentacion-texto" hidden>
+    <p class="gotita-presentacion-titulo" id="gotita-presentacion-titulo">¡Hola! Soy Gotita, tu asistente</p>
+    <p class="gotita-presentacion-texto" id="gotita-presentacion-texto">
+      {% if gotita.rol == 'admin' %}Te resumo alertas, fugas y reportes, te explico cualquier pantalla y te llevo a donde necesites.{% else %}Te explico tu consumo, te digo cómo está el agua y te llevo a cualquier pantalla.{% endif %}
+      Puedes <strong>escribirme</strong> o <strong>hablarme</strong> con el micrófono.
+    </p>
+    <ul class="gotita-presentacion-ejemplos" aria-label="Ejemplos de preguntas">
+      {% if gotita.rol == 'admin' %}<li>“¿Hay fugas hoy?”</li><li>“Llévame a los reportes”</li>{% else %}<li>“¿Cuánta agua gasté este mes?”</li><li>“¿Cómo está el tanque?”</li>{% endif %}
+    </ul>
+    <div class="gotita-presentacion-acciones">
+      <button type="button" class="gotita-presentacion-si" id="gotita-presentacion-si">Hablar con Gotita</button>
+      <button type="button" class="gotita-presentacion-no" id="gotita-presentacion-no">Ahora no</button>
+    </div>
+  </div>
+
+  <!-- Letrero junto a la gota: así no parece un logo más. -->
+  <button type="button" class="gotita-etiqueta" id="gotita-etiqueta" aria-hidden="true" tabindex="-1">
+    <span class="gotita-etiqueta-largo">Pregúntale a Gotita</span><span class="gotita-etiqueta-corto">Gotita</span>
+  </button>
+
   <button type="button" class="gotita-boton" id="gotita-boton" aria-label="Hablar con Gotita, tu asistente" aria-expanded="false" aria-controls="gotita-panel" title="Gotita">
     {% include 'App/_gotita_logo.html' with gota_id='boton' %}
     <span class="gotita-punto" id="gotita-punto" hidden></span>
@@ -152,6 +174,7 @@
 </div>
 
 {{ gotita.destinos|json_script:"gotita-destinos" }}
+<script src="{% static 'App/js/gotita_presentacion.js' %}?v=20261130-2" data-usuario="{{ user.pk }}" defer></script>
 <script src="{% static 'App/js/gotita.js' %}?v=20261025-1"
         data-turno-url="{% url 'asistente_turno' %}"
         data-historial-url="{% url 'asistente_conversaciones' %}"

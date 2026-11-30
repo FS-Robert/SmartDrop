@@ -47,6 +47,7 @@ urlpatterns = [
     path('alertas/export/',     views_reportes.alertas_export,      name='alertas_export'),
     path('alertas/<int:alerta_id>/estado/', views_reportes.alerta_cambiar_estado, name='alerta_cambiar_estado'),
     path('admin-reportes/',     views_reportes.admin_reportes,      name='admin_reportes'),
+    path('admin-reportes/nuevos/', views_reportes.admin_reportes_nuevos, name='admin_reportes_nuevos'),
     path('admin-reportes/export/', views_reportes.admin_reportes_export, name='admin_reportes_export'),
     path('admin-reportes/<int:reporte_id>/actualizar/', views_reportes.admin_reporte_update, name='admin_reporte_update'),
 

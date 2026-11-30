@@ -50,6 +50,10 @@ TIPOS_PROBLEMA = [
 ]
 
 ESTADOS_REPORTE = ['pendiente', 'en_proceso', 'resuelto']
+# Mensajes tal como los pide la historia PB059 (web y app usan los mismos).
+REPORTE_RECIBIDO = 'Reporte recibido correctamente'
+CAMPOS_OBLIGATORIOS = 'Por favor, complete todos los campos obligatorios'
+REPORTE_ATENDIDO = 'Su reporte ha sido atendido satisfactoriamente.'
 ESTADO_LABEL = {'pendiente': 'Pendiente', 'en_proceso': 'En proceso', 'resuelto': 'Resuelto'}
 PRIORIDADES = ['baja', 'media', 'alta']
 
@@ -333,6 +337,8 @@ def _crear_reporte(request, es_comunitario):
     ubicacion = (request.POST.get('ubicacion') or '').strip()
     zona = (request.POST.get('zona') or '').strip()
 
+    if not tipo or not descripcion:
+        return False, CAMPOS_OBLIGATORIOS
     if tipo not in _tipo_meta():
         return False, 'Selecciona un tipo de problema válido.'
     if len(descripcion) < 10:
@@ -358,6 +364,7 @@ def _crear_reporte(request, es_comunitario):
         return False, 'No se pudo enviar el reporte. Inténtalo de nuevo en unos minutos.'
 
     reporte_id = (row or {}).get('id_reporte')
+    avisar_admins_reporte_nuevo(reporte_id, tipo, descripcion, payload['id_usuario'])
     archivos = request.FILES.getlist('adjuntos')
     if reporte_id and archivos:
         guardados, errores = _guardar_adjuntos(reporte_id, archivos)
@@ -370,7 +377,7 @@ def _crear_reporte(request, es_comunitario):
                 {'foto': f'{guardados} adjunto(s)'},
                 {'id_reporte': f'eq.{reporte_id}'},
             )
-    return True, 'Reporte enviado. El equipo de SmartDrop lo revisará pronto.'
+    return True, REPORTE_RECIBIDO
 
 
 # ── Vistas de usuario ─────────────────────────────────────────────────────────
@@ -769,6 +776,9 @@ def admin_reporte_update(request, reporte_id):
         except supabase_client.SupabaseError:
             messages.error(request, 'No se pudo actualizar el reporte. Inténtalo de nuevo.')
 
+    volver = request.POST.get('volver') or ''
+    if volver.startswith(reverse('admin_reportes')):
+        return redirect(volver)  # "Atender" desde la lista: se queda en la lista con sus filtros.
     return redirect('reporte_detalle', reporte_id=reporte_id)
 
 
@@ -779,7 +789,7 @@ def _avisar_autor_del_reporte(reporte_id, reporte, estado_nuevo, respuesta):
         return
     tipo = _tipo_label(reporte.get('tipo_problema'))
     if estado_nuevo == 'resuelto':
-        titulo = f'Tu reporte #{reporte_id} ({tipo}) fue marcado como resuelto.'
+        titulo = f'{REPORTE_ATENDIDO} (Reporte #{reporte_id}, {tipo})'
     elif estado_nuevo and estado_nuevo != reporte.get('estado'):
         titulo = f'Tu reporte #{reporte_id} ({tipo}) ahora está: {ESTADO_LABEL.get(estado_nuevo, estado_nuevo)}.'
     else:
@@ -812,6 +822,53 @@ def _avisar_autor_del_reporte(reporte_id, reporte, estado_nuevo, respuesta):
     except supabase_client.SupabaseError:
         # El reporte ya se actualizó; si el aviso falla, el usuario igual lo ve en el chat del reporte.
         logger.exception('No se pudo avisar al autor del reporte %s', reporte_id)
+
+
+TITULO_REPORTE_NUEVO = 'Reporte de Usuario'
+
+
+def avisar_admins_reporte_nuevo(reporte_id, tipo_problema, descripcion, autor_id=None):
+    """PB029: cuando entra un reporte nuevo, cada administrador recibe el aviso "Reporte de Usuario".
+
+    Le llega a la web (aviso emergente en el panel) y a la app (api/notificaciones/ toma el título de aquí).
+    Si el aviso falla, el reporte igual quedó guardado: solo se anota el problema.
+    """
+    if not reporte_id:
+        return
+    texto = (descripcion or '').strip().replace('\n', ' ')
+    if len(texto) > 120:
+        texto = texto[:117].rstrip() + '…'
+    mensaje = f'Nuevo reporte #{reporte_id}: {_tipo_label(tipo_problema)}.' + (f'\n{texto}' if texto else '')
+    ahora = timezone.now().isoformat()
+    try:
+        alerta = supabase_client.insert('alerta', {
+            'tipo_alerta': 'reporte_usuario',
+            'prioridad': 'media',
+            'mensaje': mensaje,
+            'estado_confirmacion': 'no_confirmada',
+            'fecha_creacion': ahora,
+            'datos_adicionales': {
+                'origen': 'reporte_nuevo',
+                'titulo': TITULO_REPORTE_NUEVO,
+                'id_reporte': reporte_id,
+                'tipo_problema': tipo_problema,
+            },
+        }) or {}
+        if not alerta.get('id_alerta'):
+            return
+        admins = supabase_client.select('usuario', 'id_usuario', {'estado_usuario': 'eq.true', 'id_rol': 'eq.2'})
+        for fila in admins:
+            if fila.get('id_usuario') == autor_id:
+                continue  # Si un admin hace el reporte, no se avisa a sí mismo.
+            supabase_client.insert('notificacion', {
+                'id_alerta': alerta['id_alerta'],
+                'id_usario_destino': fila['id_usuario'],
+                'canal_envio': 'dashboard',
+                'estado_visualizacion': 'no_leida',
+                'fecha_envio': ahora,
+            }, return_representation=False)
+    except supabase_client.SupabaseError:
+        logger.exception('No se pudo avisar a los administradores del reporte %s', reporte_id)
 
 
 def _fecha_csv(valor):
@@ -916,10 +973,43 @@ def _alerta_icon(tipo):
     return 'ti-bell'
 
 
+
+@login_required(login_url='login')
+def admin_reportes_nuevos(request):
+    """PB029: avisos "Reporte de Usuario" sin leer del admin, para el aviso emergente del panel web."""
+    if not _es_admin(request.user):
+        return JsonResponse({'ok': False}, status=403)
+    try:
+        notificaciones = supabase_client.select('notificacion', 'id_alerta', {
+            'id_usario_destino': f'eq.{_supabase_id(request)}', 'estado_visualizacion': 'eq.no_leida',
+            'order': 'fecha_envio.desc', 'limit': '50',
+        })
+        ids = sorted({n['id_alerta'] for n in notificaciones if str(n.get('id_alerta') or '').isdigit()})
+        alertas = supabase_client.select('alerta', 'id_alerta,mensaje,fecha_creacion,datos_adicionales', {
+            'id_alerta': f"in.({','.join(map(str, ids))})", 'tipo_alerta': 'eq.reporte_usuario',
+            'order': 'id_alerta.desc', 'limit': '20',
+        }) if ids else []
+    except supabase_client.SupabaseError:
+        return JsonResponse({'ok': False, 'reportes': []}, status=502)
+    reportes = []
+    for alerta in alertas:
+        extra = alerta.get('datos_adicionales') or {}
+        lineas = [linea for linea in (alerta.get('mensaje') or '').splitlines() if linea.strip()]
+        id_reporte = extra.get('id_reporte')
+        reportes.append({
+            'id_alerta': alerta['id_alerta'],
+            'titulo': extra.get('titulo') or TITULO_REPORTE_NUEVO,
+            'resumen': lineas[0] if lineas else '',
+            'detalle': lineas[1] if len(lineas) > 1 else '',
+            'url': reverse('reporte_detalle', args=[id_reporte]) if str(id_reporte or '').isdigit() else reverse('admin_reportes'),
+        })
+    return JsonResponse({'ok': True, 'reportes': reportes})
+
 _TITULOS_ALERTA = {
     'fuga': 'Posible fuga', 'consumo_elevado': 'Consumo elevado', 'presion_baja': 'Presión baja',
     'nivel_tanque_bajo': 'Nivel de tanque bajo', 'calidad_agua': 'Calidad del agua',
     'desabasto': 'Riesgo de desabasto', 'reporte_actualizado': 'Tu reporte fue actualizado',
+    'reporte_usuario': 'Reporte de Usuario',
 }
 _ESTADOS_ALERTA = {
     'pendiente': 'Pendiente', 'no_confirmada': 'Pendiente', 'confirmada': 'Confirmada',

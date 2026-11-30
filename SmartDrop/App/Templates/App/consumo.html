@@ -27,7 +27,7 @@
       {% include 'App/_agua_fondo.html' %}
       <div>
         <h2 class="consumo-total-label" id="chart-status">{{ consumo.estado_label|sentence }}</h2>
-        <p class="consumo-total-value"><span id="chart-value" class="num">{{ consumo.valor_semana }}</span> <span class="consumo-total-unit">litros en el periodo</span></p>
+        <p class="consumo-total-value"><span id="chart-value" class="num" data-countup>{{ consumo.valor_semana }}</span> <span class="consumo-total-unit">litros en el periodo</span></p>
       </div>
       <div class="consumo-total-aside">
         <span class="status {% if consumo.estado_label == 'SIN DATOS DE CONSUMO' %}status--none{% else %}status--info{% endif %}" id="chart-badge"><span class="status-dot" aria-hidden="true"></span>{% if consumo.estado_label == 'SIN DATOS DE CONSUMO' %}Sin datos{% else %}Con registros{% endif %}</span>
@@ -59,6 +59,8 @@
       <ul class="history-list" id="historial-list">
         {% for semana in consumo.historial %}
         <li><button type="button" class="history-item"><span>{{ semana.label }}</span><span class="num">{{ semana.valor }} L</span></button></li>
+        {% empty %}
+        <li class="muted history-empty vacio-dibujo">Todavía no hay consumo registrado en este periodo.</li>
         {% endfor %}
       </ul>
     </section>
@@ -66,7 +68,7 @@
     <section class="panel comparison-card" aria-labelledby="comparacion-titulo">
       <h2 class="panel-title" id="comparacion-titulo">Comparación</h2>
       {% with signo=consumo.variacion_label|slice:":1" %}
-      <p class="comparison-val {% if signo == '+' %}is-up{% elif signo == '-' %}is-down{% endif %}">
+      <p class="comparison-val {% if signo == '+' %}is-up{% elif signo == '-' %}is-down{% endif %}"{% if signo == '-' %} data-gotita-animo="celebrando"{% endif %}>
         {% if signo == '+' %}<i class="ti ti-arrow-up" aria-hidden="true"></i>{% elif signo == '-' %}<i class="ti ti-arrow-down" aria-hidden="true"></i>{% endif %}
         {{ consumo.variacion_label }}
       </p>
@@ -77,9 +79,9 @@
     <section class="panel" aria-labelledby="resumen-titulo">
       <h2 class="panel-title" id="resumen-titulo">Resumen</h2>
       <dl class="kv kv--inline">
-        <div><dt>Promedio diario</dt><dd class="num">{{ consumo.prom_dia }} L</dd></div>
-        <div><dt>Día más alto</dt><dd class="num">{{ consumo.dia_alto }} L</dd></div>
-        <div><dt>Día más bajo</dt><dd class="num">{{ consumo.dia_bajo }} L</dd></div>
+        <div><dt>Promedio diario</dt><dd class="num" data-countup>{{ consumo.prom_dia }} L</dd></div>
+        <div><dt>Día más alto</dt><dd class="num" data-countup>{{ consumo.dia_alto }} L</dd></div>
+        <div><dt>Día más bajo</dt><dd class="num" data-countup>{{ consumo.dia_bajo }} L</dd></div>
       </dl>
     </section>
   </div>
@@ -103,7 +105,7 @@
 {{ consumo.mes_key|json_script:"consumo-mes-key" }}
 {{ consumo.semana_hoy|json_script:"consumo-semana-hoy" }}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js" integrity="sha384-FcQlsUOd0TJjROrBxhJdUhXTUgNJQxTMcxZe6nHbaEfFL1zjQ+bq/uRoBQxb0KMo" crossorigin="anonymous"></script>
-<script src="{% static 'App/js/sd_charts.js' %}?v=20261018-agua1"></script>
+<script src="{% static 'App/js/sd_charts.js' %}?v=20261130-2"></script>
 <script>
   const jsonData = id => JSON.parse(document.getElementById(id).textContent);
   const dataSemana = jsonData('consumo-datos-semana');
@@ -225,6 +227,12 @@
     activeHistoryItems = items;
     const list = document.getElementById('historial-list');
     list.replaceChildren();
+    if (!items.length) {
+      const vacio = document.createElement('li');
+      vacio.className = 'muted history-empty vacio-dibujo';
+      vacio.textContent = 'Todavía no hay consumo registrado en este periodo.';
+      list.appendChild(vacio);
+    }
     items.forEach((item, index) => {
       const li = document.createElement('li');
       const row = document.createElement('button');

@@ -3,25 +3,26 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 :root {
+  /* Colores tomados de tokens.css (los mismos de toda la web). */
   --auth-font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --auth-font-heading: 'Montserrat', 'Inter', system-ui, sans-serif;
-  --auth-bg: #ffffff;
-  --auth-surface: #F5FAFE;
-  --auth-text: #0B2A42;
-  --auth-text-2: #3A5870;
-  --auth-text-3: #52708A;
-  --auth-border: #D6E7F2;
-  --auth-border-hover: #AECDE2;
-  --auth-brand: #0369A1;
-  --auth-brand-hover: #075985;
+  --auth-bg: var(--c-surface);
+  --auth-surface: var(--c-surface-2);
+  --auth-text: var(--c-ink);
+  --auth-text-2: var(--c-ink-2);
+  --auth-text-3: var(--c-ink-3);
+  --auth-border: var(--c-line);
+  --auth-border-hover: var(--c-line-strong);
+  --auth-brand: var(--c-anil);
+  --auth-brand-hover: var(--c-anil-strong);
   --auth-brand-ring: rgba(3, 105, 161, 0.18);
   --auth-boton: linear-gradient(135deg, #0377B5 0%, #0369A1 50%, #075985 100%);
-  --auth-danger: #b42318;
-  --auth-danger-bg: #fef3f2;
+  --auth-danger: var(--c-bad);
+  --auth-danger-bg: var(--c-bad-bg);
   --auth-danger-border: #fecdca;
 }
 
-html { font-size: 16px; -webkit-text-size-adjust: 100%; }
+html { font-size: 100%; -webkit-text-size-adjust: 100%; }
 body.sd-auth {
   font-family: var(--auth-font-body);
   color: var(--auth-text);
@@ -153,7 +154,7 @@ body.sd-auth {
   border: 1px solid rgba(255, 255, 255, 0.95);
   box-shadow: 0 8px 18px -12px rgba(3, 105, 161, .5);
   color: var(--auth-brand);
-  font-size: 19px;
+  font-size: 1.1875rem;
 }
 .auth-features strong {
   display: block;
@@ -217,7 +218,7 @@ body.sd-auth {
   font-size: 0.875rem;
   line-height: 1.45;
 }
-.auth-alert i { font-size: 18px; line-height: 1.2; }
+.auth-alert i { font-size: 1.125rem; line-height: 1.2; }
 .auth-alert ul { list-style: none; }
 
 .auth-form { display: grid; gap: 18px; }
@@ -346,7 +347,7 @@ body.sd-auth {
   color: var(--auth-text-3);
   font-size: 0.8rem;
 }
-.auth-secure i { font-size: 15px; }
+.auth-secure i { font-size: .9375rem; }
 
 .auth-legal {
   text-align: center;

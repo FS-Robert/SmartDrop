@@ -180,7 +180,7 @@ class AvisoReporteTests(TestCase):
         self.assertEqual(tablas, ['reporte_mensaje', 'alerta', 'notificacion'])
         alerta = insert.call_args_list[1].args[1]
         self.assertEqual(alerta['tipo_alerta'], 'reporte_actualizado')
-        self.assertIn('resuelto', alerta['mensaje'])
+        self.assertIn('Su reporte ha sido atendido satisfactoriamente', alerta['mensaje'])
         self.assertEqual(alerta['datos_adicionales']['id_usuario'], 30)
         self.assertEqual(insert.call_args_list[2].args[1]['id_usario_destino'], 30)
 

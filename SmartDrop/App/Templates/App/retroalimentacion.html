@@ -21,7 +21,7 @@
         <span class="status {% if retro.tendencia == 'alta' %}status--warn{% elif retro.tendencia == 'baja' %}status--ok{% else %}status--info{% endif %} retro-state">
           <span class="status-dot" aria-hidden="true"></span>{{ retro.estado_agua }}
         </span>
-        <p class="retro-trend-line comparison-val {% if retro.tendencia == 'alta' %}is-up{% elif retro.tendencia == 'baja' %}is-down{% endif %}">
+        <p class="retro-trend-line comparison-val {% if retro.tendencia == 'alta' %}is-up{% elif retro.tendencia == 'baja' %}is-down{% endif %}"{% if retro.tendencia == 'baja' %} data-gotita-animo="celebrando"{% endif %}>
           <i class="ti {% if retro.tendencia == 'baja' %}ti-arrow-down{% elif retro.tendencia == 'alta' %}ti-arrow-up{% else %}ti-arrow-right{% endif %}" aria-hidden="true"></i>
           {{ retro.comparacion }}
         </p>

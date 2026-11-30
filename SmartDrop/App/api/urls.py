@@ -25,6 +25,7 @@ from .views_mobile_profile import MobileNotificacionesView, MobilePerfilView, Mo
 from .views_mobile_search import MobileBusquedaGlobalView
 from .views_mobile_reports import (
     MobileReporteAdjuntarView,
+    MobileReporteAtenderView,
     MobileReporteDetalleView,
     MobileReportesCatalogoView,
     MobileReportesComunidadView,
@@ -56,6 +57,7 @@ urlpatterns = [
     path('api/reportes/catalogo/', MobileReportesCatalogoView.as_view(), name='mobile_reportes_catalogo'),
     path('api/reportes/comunidad/', MobileReportesComunidadView.as_view(), name='mobile_reportes_comunidad'),
     path('api/reportes/<int:reporte_id>/', MobileReporteDetalleView.as_view(), name='mobile_reporte_detalle'),
+    path('api/reportes/<int:reporte_id>/atender/', MobileReporteAtenderView.as_view(), name='mobile_reporte_atender'),
     path('api/reportes/<int:reporte_id>/adjuntar/', MobileReporteAdjuntarView.as_view(), name='mobile_reporte_adjuntar'),
     path('api/asistente/', AsistenteEstadoView.as_view(), name='mobile_asistente'),
     path('api/asistente/turno/', AsistenteTurnoView.as_view(), name='mobile_asistente_turno'),
