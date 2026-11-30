@@ -686,8 +686,13 @@ def consumo(request):
         month_end = selected_month.replace(day=calendar.monthrange(selected_month.year, selected_month.month)[1])
         viviendas, rows = owned_consumption(request.user, selected_month, month_end)
     except Exception:
-        # No mostrar datos de otra vivienda si la consulta no está disponible.
+        # No mostrar datos de otra vivienda si la consulta no está disponible. Se avisa que fue
+        # un problema al cargar (no que el usuario no tenga vivienda ni que se borraran sus datos).
+        logger.warning('Consumo: no se pudieron cargar las lecturas del usuario', exc_info=True)
         viviendas, rows = [], []
+        error_carga = True
+    else:
+        error_carga = False
     parsed_rows = []
     for row in rows:
         raw_date = row.get('fecha')
@@ -762,6 +767,15 @@ def consumo(request):
         }
         for month in year_months
     ]
+    # Meses que el usuario puede elegir en la vista "Mes": este mes y los 11 anteriores.
+    mes_hoy = today.replace(day=1)
+    meses_disponibles = []
+    for atras in range(12):
+        anio, mes = divmod(mes_hoy.year * 12 + mes_hoy.month - 1 - atras, 12)
+        meses_disponibles.append({
+            'key': f'{anio}-{mes + 1:02d}',
+            'label': f'{meses_espanol[mes].capitalize()} {anio}',
+        })
     labels_semana = [item['label'] for item in historial_semana]
     datos_semana = [item['valor'] for item in historial_semana]
     labels_dia = [item['label'] for item in historial_dia]
@@ -794,6 +808,9 @@ def consumo(request):
             'variacion_label': 'Sin datos comparables' if variation is None else f'{variation:+.2f}% vs semana anterior',
             'mes': f'{meses_espanol[selected_month.month - 1].capitalize()} {selected_month.year}',
             'mes_key': selected_month.strftime('%Y-%m'),
+            'mes_hoy_key': mes_hoy.strftime('%Y-%m'),
+            'es_mes_actual': selected_month == mes_hoy,
+            'meses_disponibles': meses_disponibles,
             'prom_dia': average_day,
             'dia_alto': highest_day,
             'dia_bajo': lowest_day,
@@ -811,6 +828,7 @@ def consumo(request):
             'historial_mes': historial_mes,
         },
         'viviendas': viviendas,
+        'error_carga': error_carga,
         'ultima_actualizacion': 'hace unos segundos',
     }
     return render(request, 'App/consumo.html', context)

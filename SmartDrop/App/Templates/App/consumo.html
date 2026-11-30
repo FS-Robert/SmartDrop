@@ -2,14 +2,14 @@
 {% load static sd_ui %}
 {% block title %}Consumo{% endblock %}
 {% block nav_consumo %}active{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'App/css/pages/consumo.css' %}?v=20261018-agua1">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'App/css/pages/consumo.css' %}?v=20261130-1">{% endblock %}
 
 {% block content %}
 <header class="page-head consumo-heading">
   <div>
     <h1 class="page-title">Consumo de agua</h1>
     <p class="page-lede">
-      {% if viviendas %}Cuánta agua usa tu casa ({{ viviendas.0.nic }}{% if viviendas.0.direccion %}, {{ viviendas.0.direccion }}{% endif %}) y cómo cambia con el tiempo.{% else %}No tienes una vivienda vinculada. <a href="{% url 'vincular_vivienda' %}">Vincular vivienda</a>{% endif %}
+      {% if viviendas %}Cuánta agua usa tu casa ({{ viviendas.0.nic }}{% if viviendas.0.direccion %}, {{ viviendas.0.direccion }}{% endif %}) y cómo cambia con el tiempo.{% elif error_carga %}Cuánta agua usa tu casa y cómo cambia con el tiempo.{% else %}No tienes una vivienda vinculada. <a href="{% url 'vincular_vivienda' %}">Vincular vivienda</a>{% endif %}
     </p>
   </div>
   <div class="page-actions">
@@ -20,6 +20,21 @@
     </div>
   </div>
 </header>
+
+{% if error_carga %}
+<div class="notice notice--warn" role="alert">
+  <i class="ti ti-alert-triangle" aria-hidden="true"></i>
+  <div><p><strong>No pudimos cargar tus lecturas en este momento.</strong> Tus datos siguen guardados; recarga la página en unos segundos.</p></div>
+  <a class="btn btn--sm" href="">Reintentar</a>
+</div>
+{% endif %}
+{% if not consumo.es_mes_actual %}
+<div class="notice notice--info consumo-otro-mes" role="status">
+  <i class="ti ti-history" aria-hidden="true"></i>
+  <div><p>Estás viendo las lecturas de <strong>{{ consumo.mes }}</strong>.</p></div>
+  <a class="btn btn--sm" href="{% url 'consumo' %}">Ver lecturas actuales</a>
+</div>
+{% endif %}
 
 <div class="consumo-layout">
   <section class="panel chart-card" aria-labelledby="chart-status">
@@ -48,6 +63,14 @@
           <button type="button" class="btn-icon" onclick="semanaAnterior()" aria-label="Semana anterior"><i class="ti ti-arrow-left" aria-hidden="true"></i></button>
           <span id="week-label" class="period-nav-label">Semana 1</span>
           <button type="button" class="btn-icon" onclick="semanaSiguiente()" aria-label="Semana siguiente"><i class="ti ti-arrow-right" aria-hidden="true"></i></button>
+        </div>
+        <div class="period-nav mes-elegir" id="month-picker" style="display:none;">
+          <label for="mes-select" class="mes-elegir-label">Ver mes</label>
+          <select id="mes-select" onchange="elegirMes(this.value)">
+            {% for opcion in consumo.meses_disponibles %}
+            <option value="{{ opcion.key }}"{% if opcion.key == consumo.mes_key %} selected{% endif %}>{{ opcion.label }}</option>
+            {% endfor %}
+          </select>
         </div>
         <div class="period-nav month-nav" id="month-navigation">
           <button type="button" class="btn-icon" onclick="mesAnterior()" aria-label="Mes anterior"><i class="ti ti-arrow-left" aria-hidden="true"></i></button>
@@ -103,6 +126,7 @@
 {{ consumo.valor_semana|json_script:"consumo-valor-semana" }}
 {{ consumo.valor_mes|json_script:"consumo-valor-mes" }}
 {{ consumo.mes_key|json_script:"consumo-mes-key" }}
+{{ consumo.mes_hoy_key|json_script:"consumo-mes-hoy-key" }}
 {{ consumo.semana_hoy|json_script:"consumo-semana-hoy" }}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js" integrity="sha384-FcQlsUOd0TJjROrBxhJdUhXTUgNJQxTMcxZe6nHbaEfFL1zjQ+bq/uRoBQxb0KMo" crossorigin="anonymous"></script>
 <script src="{% static 'App/js/sd_charts.js' %}?v=20261130-2"></script>
@@ -176,6 +200,11 @@
   function selectHistory(index) {
     const item = activeHistoryItems[index];
     if (!item) return;
+    // En "Mes", tocar un mes abre sus semanas y días (si no es un mes que todavía no llega).
+    if (activeHistoryItems === historialMes && item.key && item.key <= mesHoy) {
+      elegirMes(item.key);
+      return;
+    }
     selectedIndex = index;
     document.querySelectorAll('.history-item').forEach(row => {
       row.classList.toggle('is-selected', row.dataset.historyIndex === String(index));
@@ -208,6 +237,7 @@
     }
     document.getElementById('week-navigation').style.display = tipo === 'dia' ? 'flex' : 'none';
     document.getElementById('month-navigation').style.display = tipo === 'mes' || tipo === 'dia' ? 'none' : 'flex';
+    document.getElementById('month-picker').style.display = tipo === 'mes' ? 'flex' : 'none';
     if (tipo !== 'dia') renderHistorial(tipo === 'mes' ? historialMes : historialSemana);
     document.getElementById('consumo-detail').textContent = 'Toca una barra o una fila del historial para ver el detalle.';
   }
@@ -219,7 +249,8 @@
     activeHistoryItems = week.items;
     setChartData(week.items.map(item => item.valor), week.items.map(item => item.label));
     document.getElementById('chart-value').textContent = week.items.reduce((total, item) => total + item.valor, 0).toFixed(2);
-    document.getElementById('week-label').textContent = week.label;
+    // Siempre se dice de qué mes es la semana, para no confundirse al cambiar de mes.
+    document.getElementById('week-label').textContent = `${week.label} · ${nombreMes}`;
     renderHistorial(week.items);
   }
 
@@ -255,19 +286,53 @@
   renderHistorial(historialSemana);
 
   let mesActual = jsonData('consumo-mes-key');
-  function cambiarMes(meses) {
+  const mesHoy = jsonData('consumo-mes-hoy-key');
+  // Al elegir un mes se ven sus lecturas por semana (y en "Día", día por día).
+  function elegirMes(mes) {
+    if (!mes) return;
+    if (mes === mesActual) { cambiarTab('semana', document.querySelectorAll('.tab-btn')[1]); return; }
+    window.location.search = `?${new URLSearchParams({ mes, vista: 'semana' })}`;
+  }
+  const nombreMes = document.getElementById('mes-label').textContent.trim();
+  // Al cambiar de mes se recarga la página: se guarda en qué vista estaba (Día/Semana/Mes) y qué
+  // semana abrir, para que no vuelva a "Semana" ni se pierda el usuario.
+  function vistaActiva() {
+    const activo = document.querySelector('.tab-btn.active');
+    const botones = [...document.querySelectorAll('.tab-btn')];
+    return ['dia', 'semana', 'mes'][botones.indexOf(activo)] || 'semana';
+  }
+  function cambiarMes(meses, semana) {
     const fecha = new Date(`${mesActual}-01T00:00:00`);
     fecha.setMonth(fecha.getMonth() + meses);
     const mes = `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}`;
-    window.location.search = `?mes=${mes}`;
+    const params = new URLSearchParams({ mes, vista: vistaActiva() });
+    if (semana !== undefined) params.set('semana', semana);
+    window.location.search = `?${params}`;
   }
   function mesAnterior() { cambiarMes(-1); }
   function mesSiguiente() { cambiarMes(1); }
+  // En "Día", las flechas pasan de una semana a otra y, al llegar al borde, al mes de al lado.
   function semanaAnterior() {
-    renderDiaSemana(Math.max(semanaActual - 1, 0));
+    if (semanaActual <= 0) { cambiarMes(-1, 'ultima'); return; }
+    renderDiaSemana(semanaActual - 1);
   }
   function semanaSiguiente() {
-    renderDiaSemana(Math.min(semanaActual + 1, historialDiaSemanas.length - 1));
+    if (semanaActual >= historialDiaSemanas.length - 1) { cambiarMes(1, 0); return; }
+    renderDiaSemana(semanaActual + 1);
   }
+
+  // Si la página viene de cambiar de mes, abre la misma vista que tenía el usuario.
+  (function abrirVistaGuardada() {
+    const params = new URLSearchParams(window.location.search);
+    const vista = params.get('vista');
+    const botones = [...document.querySelectorAll('.tab-btn')];
+    const indice = ['dia', 'semana', 'mes'].indexOf(vista);
+    if (indice < 0) return;
+    cambiarTab(vista, botones[indice]);
+    if (vista !== 'dia') return;
+    const semana = params.get('semana');
+    if (semana === 'ultima') renderDiaSemana(historialDiaSemanas.length - 1);
+    else if (semana !== null && historialDiaSemanas[Number(semana)]) renderDiaSemana(Number(semana));
+  }());
 </script>
 {% endblock %}
