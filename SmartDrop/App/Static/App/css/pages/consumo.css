@@ -192,3 +192,22 @@
   margin: var(--s-2) 0 0;
   font-size: var(--t-sm);
 }
+
+/* Elegir qué mes ver (vista "Mes") y aviso cuando no es el mes actual */
+.mes-elegir {
+  gap: var(--s-2);
+}
+
+.mes-elegir-label {
+  color: var(--c-ink-2);
+  font-size: var(--t-sm);
+  font-weight: 600;
+}
+
+.mes-elegir select {
+  min-width: 11rem;
+}
+
+.consumo-otro-mes {
+  margin-bottom: var(--s-4);
+}

@@ -63,7 +63,7 @@
 
 {% block extra_js %}
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js" integrity="sha384-FcQlsUOd0TJjROrBxhJdUhXTUgNJQxTMcxZe6nHbaEfFL1zjQ+bq/uRoBQxb0KMo" crossorigin="anonymous"></script>
-  <script src="{% static 'App/js/sd_charts.js' %}?v=20261018-agua1"></script>
+  <script src="{% static 'App/js/sd_charts.js' %}?v=20261130-2"></script>
   <script>
     (function(){
       const sensorId = '{{ sensor.id_sensor|escapejs }}';
@@ -73,7 +73,7 @@
 
       const chart = new Chart(ctx, {
         type: 'line',
-        data: { labels: [], datasets: [{ label: '{{ sensor.tipo_sensor|title|escapejs }}', data: [], borderColor: SDCharts.color('agua'), backgroundColor: SDCharts.alpha('agua', 0.12), fill: true }] },
+        data: { labels: [], datasets: [{ label: '{{ sensor.tipo_sensor|title|escapejs }}', data: [], borderColor: SDCharts.color('agua'), backgroundColor: SDCharts.degradado('agua'), fill: true }] },
         options: {
           responsive: true,
           interaction: { mode: 'index', intersect: false },
@@ -86,7 +86,7 @@
       });
       chart.$sdRecolor = function () {
         const [main, other] = chart.data.datasets;
-        if (main) { main.borderColor = SDCharts.color('agua'); main.backgroundColor = SDCharts.alpha('agua', 0.12); }
+        if (main) { main.borderColor = SDCharts.color('agua'); main.backgroundColor = SDCharts.degradado('agua'); }
         if (other) { other.borderColor = SDCharts.color('anil'); }
       };
 

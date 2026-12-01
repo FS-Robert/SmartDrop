@@ -6,117 +6,7 @@
    ========================================================================== */
 
 /* ── 1. Tokens ─────────────────────────────────────────────────────────── */
-:root {
-  color-scheme: light;
-
-  /* Superficies */
-  --c-page: #F1F8FD;
-  --c-surface: #FFFFFF;
-  --c-surface-2: #F5FAFE;
-  --c-surface-tint: #E3F2FB;
-  --c-line: #D6E7F2;
-  --c-line-strong: #AECDE2;
-
-  /* Texto */
-  --c-ink: #0B2A42;
-  --c-ink-2: #3A5870;
-  --c-ink-3: #52708A;
-
-  /* Marca: azul océano (el nombre "añil" se conserva para no tocar las páginas) */
-  --c-anil: #0369A1;
-  --c-anil-strong: #075985;
-  --c-anil-soft: #E0F2FE;
-  --c-on-anil: #FFFFFF;
-
-  /* Agua y luz cálida (sol: solo ilustración y fondos cálidos, nunca texto ni estado) */
-  --c-agua: #0891D1;
-  --c-agua-soft: #DDF2FC;
-  --c-agua-claro: #7DD3FC;
-
-  /* Tema agua: degradado azul claro de las escenas (héroes) y del fondo */
-  --g-agua: linear-gradient(135deg, #EAF7FE 0%, #D6EEFA 45%, #C9E9F7 75%, #D3F2EF 100%);
-  --g-agua-tenue: linear-gradient(180deg, #F6FBFE 0%, #EAF6FD 100%);
-  --g-agua-boton: linear-gradient(135deg, #0EA5E9 0%, #0369A1 100%);
-  --c-ola: rgba(255, 255, 255, .55);
-  --c-ola-2: rgba(14, 165, 233, .14);
-  --c-burbuja: rgba(255, 255, 255, .75);
-  --g-sidebar: linear-gradient(180deg, #FFFFFF 0%, #F3FAFE 45%, #E6F4FC 100%);
-  --sidebar-olas: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 90' preserveAspectRatio='none'%3E%3Cpath d='M0 38c32-14 64-14 96 0s64 14 96 0 48-10 64-4v56H0z' fill='%23BAE6FD' fill-opacity='.45'/%3E%3Cpath d='M0 58c40-14 80-14 120 0s76 12 136-4v36H0z' fill='%237DD3FC' fill-opacity='.35'/%3E%3C/svg%3E");
-  --shadow-soft: 0 1px 2px rgba(11, 42, 66, .04), 0 6px 20px -16px rgba(3, 105, 161, .35);
-  --c-sol: #F2B544;
-  --c-sol-soft: #FDF3DE;
-
-  /* Estados */
-  --c-ok: #1E7A50;
-  --c-ok-bg: #E1F3E9;
-  --c-ok-dot: #2E9E68;
-  --c-warn: #8A5300;
-  --c-warn-bg: #FDF0D6;
-  --c-warn-dot: #D98A00;
-  --c-bad: #B42318;
-  --c-bad-bg: #FDE6E3;
-  --c-bad-dot: #D92D20;
-  --c-none: #5F6985;
-  --c-none-bg: #ECEEF4;
-
-  /* Velos (fondos detrás de cajón y diálogos) */
-  --c-scrim: rgba(7, 26, 44, .45);
-
-  /* Ilustración del tanque de la zona */
-  --zona-brillo: var(--c-surface);
-
-  /* Tipografía */
-  --font-text: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-display: "Montserrat", "Inter", system-ui, sans-serif;
-  --t-4xl: 3rem;        /* 48 */
-  --t-3xl: 2.25rem;     /* 36 */
-  --t-2xl: 1.5rem;      /* 24 */
-  --t-xl: 1.3125rem;    /* 21 */
-  --t-lg: 1.125rem;     /* 18 */
-  --t-md: 1rem;         /* 16 */
-  --t-sm: .875rem;      /* 14 */
-  --t-xs: .8125rem;     /* 13 */
-
-  /* Espacio (base 4px) */
-  --s-1: 4px;
-  --s-2: 8px;
-  --s-3: 12px;
-  --s-4: 16px;
-  --s-5: 20px;
-  --s-6: 24px;
-  --s-7: 32px;
-  --s-8: 40px;
-  --s-9: 56px;
-  --s-10: 72px;
-
-  /* Radios según jerarquía */
-  --r-xs: 6px;
-  --r-sm: 10px;
-  --r-md: 14px;
-  --r-lg: 20px;
-  --r-xl: 28px;
-  --r-pill: 999px;
-
-  /* Elevación (solo capas superpuestas y el héroe) */
-  --shadow-raise: 0 1px 2px rgba(11, 42, 66, .05), 0 10px 28px -14px rgba(3, 105, 161, .28);
-  --shadow-overlay: 0 24px 48px -16px rgba(7, 26, 44, .35), 0 2px 8px rgba(7, 26, 44, .10);
-
-  /* Movimiento */
-  --ease: cubic-bezier(.2, .7, .2, 1);
-  --dur-1: 120ms;
-  --dur-2: 200ms;
-  --dur-3: 420ms;
-
-  /* Estructura */
-  --sidebar-w: 256px;
-  --topbar-h: 64px;
-  --content-max: 1180px;
-  --gutter: var(--s-7);
-
-  /* Íconos dibujados con máscara (el color sale de currentColor) */
-  --icon-chevron-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6l-6 6'/%3E%3C/svg%3E");
-  --icon-chevron-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6l6 -6'/%3E%3C/svg%3E");
-}
+/* Los tokens (colores, letras, espacios…) están en tokens.css, que se carga antes que esta hoja. */
 
 :root[data-theme="dark"],
 html.dark-mode,
@@ -3598,4 +3488,154 @@ html.dark-mode .agua-cristal {
   .zona-vecino {
     animation: none;
   }
+}
+
+/* Aviso cuando la fecha "Desde" queda después de "Hasta" (PB038) */
+.rango-fechas-error {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0;
+  color: var(--c-bad);
+  font-size: .9rem;
+  font-weight: 600;
+}
+.rango-fechas-error[hidden] { display: none; }
+.field-input[aria-invalid="true"] { border-color: var(--c-bad); }
+
+/* ── Tutorial para usuarios nuevos (PB045) ──────────────────────────────── */
+dialog.tutorial {
+  width: min(440px, calc(100vw - 32px));
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-lg);
+  padding: var(--s-6, 28px) var(--s-5) var(--s-5);
+  background: var(--c-surface);
+  color: var(--c-ink);
+  text-align: center;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .25);
+}
+dialog.tutorial::backdrop { background: rgba(10, 20, 40, .45); }
+.tutorial-cerrar {
+  position: absolute; top: 10px; right: 10px;
+  border: 0; background: transparent; color: var(--c-ink-2);
+  font-size: 1.2rem; padding: 6px; border-radius: var(--r-sm); cursor: pointer;
+}
+.tutorial-cerrar:hover { background: var(--c-surface-2); }
+.tutorial-icono {
+  width: 64px; height: 64px; margin: 0 auto var(--s-3);
+  display: grid; place-items: center;
+  border-radius: 50%;
+  background: var(--c-agua-soft); color: var(--c-agua);
+  font-size: 2rem;
+}
+.tutorial-paso { margin: 0; font-size: .8rem; color: var(--c-ink-2); }
+.tutorial-titulo { margin: var(--s-1) 0 var(--s-2); font-size: 1.3rem; }
+.tutorial-texto { margin: 0 0 var(--s-4); color: var(--c-ink-2); line-height: 1.5; }
+.tutorial-puntos { display: flex; justify-content: center; gap: 6px; margin-bottom: var(--s-4); }
+.tutorial-puntos span { width: 8px; height: 8px; border-radius: 50%; background: var(--c-line-strong); transition: width .2s; }
+.tutorial-puntos span.is-actual { width: 22px; border-radius: 4px; background: var(--c-agua); }
+.tutorial-acciones { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
+.tutorial-espacio { flex: 1; }
+.tutorial-acciones .btn i { margin: 0 4px; }
+
+/* ── Mejoras de uso (30/11) ─────────────────────────────────────────── */
+
+/* Aviso fijo cuando se va el internet */
+.aviso-conexion {
+  position: fixed;
+  top: var(--s-3);
+  left: 50%;
+  z-index: 1300;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  max-width: min(560px, calc(100vw - 2 * var(--s-4)));
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--c-warn-dot);
+  border-radius: var(--r-md);
+  background: var(--c-warn-bg);
+  color: var(--c-warn);
+  box-shadow: var(--shadow-overlay);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  transform: translateX(-50%);
+}
+
+.aviso-conexion[hidden] {
+  display: none;
+}
+
+/* En celular, todo lo que se toca mide al menos 44 px (botones chicos, cerrar avisos y filtros). */
+@media (max-width: 639.98px) {
+  .btn--sm,
+  .chip {
+    min-height: 44px;
+  }
+
+  .toast-close,
+  .leak-toast-close {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* ── Se ve más bonito (30/11) ───────────────────────────────────────── */
+
+/* 1. Encabezado con agua en las pantallas que empezaban con puro texto */
+.page-head--agua {
+  align-items: center;
+  padding: var(--s-6) var(--s-6) var(--s-9);
+}
+
+.page-head--agua > .agua-fondo + * {
+  flex: 1 1 26rem;
+  min-width: 0;
+}
+
+@media (max-width: 639.98px) {
+  .page-head--agua {
+    padding: var(--s-5) var(--s-4) var(--s-8);
+  }
+}
+
+/* 2. "Todavía no hay datos" con una gotita (si el estado vacío no trae su propio dibujo) */
+.empty:not(:has(.icon-chip, svg, img))::before,
+.vacio-dibujo::before {
+  content: "";
+  display: block;
+  width: 56px;
+  height: 56px;
+  margin: 0 auto var(--s-2);
+  background: var(--c-agua-claro);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill-rule='evenodd' d='M32 4C32 4 12 27 12 41c0 11 9 19 20 19s20-8 20-19C52 27 32 4 32 4Z M23 39a2.6 3.3 0 1 0 5.2 0a2.6 3.3 0 1 0 -5.2 0Z M36 39a2.6 3.3 0 1 0 5.2 0a2.6 3.3 0 1 0 -5.2 0Z M25 51.5c2.5-3.2 11.5-3.2 14 0l-1.6 1.3c-2-2.4-8.8-2.4-10.8 0Z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill-rule='evenodd' d='M32 4C32 4 12 27 12 41c0 11 9 19 20 19s20-8 20-19C52 27 32 4 32 4Z M23 39a2.6 3.3 0 1 0 5.2 0a2.6 3.3 0 1 0 -5.2 0Z M36 39a2.6 3.3 0 1 0 5.2 0a2.6 3.3 0 1 0 -5.2 0Z M25 51.5c2.5-3.2 11.5-3.2 14 0l-1.6 1.3c-2-2.4-8.8-2.4-10.8 0Z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.vacio-dibujo {
+  padding: var(--s-6) var(--s-4);
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .empty:not(:has(.icon-chip, svg, img))::before,
+  .vacio-dibujo::before {
+    animation: vacio-flotar 4s var(--ease) infinite;
+  }
+}
+
+@keyframes vacio-flotar {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+/* 3. Siluetas de carga: bloques grises que brillan mientras llega el dato */
+.skeleton--bloque {
+  height: 220px;
+  border-radius: var(--r-md);
+}
+
+.skeleton--texto {
+  display: inline-block;
+  width: 9em;
 }

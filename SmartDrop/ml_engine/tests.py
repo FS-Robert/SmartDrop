@@ -17,7 +17,7 @@ from App import supabase_client
 from App.models import Rol, Usuario
 from ml_engine import jobs, pipeline
 from ml_engine.leaks.alerts import ORIGIN
-from ml_engine.management.commands.ml_seed_demo_readings import STEP_MINUTES, simulate_home
+from ml_engine.tests_simulacion import STEP_MINUTES, simulate_home
 from ml_engine.models import Home, LeakPrediction, PredictionJob, SensorReading, ShortagePrediction, Zone
 from ml_engine.realdata import sync
 
@@ -280,6 +280,44 @@ class RealDataPipelineTests(MlTestCase):
         # El otro administrador conserva su aviso sin leer.
         other = [row for row in self.supabase.tables['notificacion'] if row['id_usario_destino'] == 3]
         self.assertEqual(other[0]['estado_visualizacion'], 'no_leida')
+
+    def test_marcar_una_fuga_como_atendida_la_saca_de_las_activas(self):
+        # PB034: la fuga pasa a Resuelta; el panel la quita de las activas.
+        client = APIClient()
+        client.force_authenticate(self.admin)
+        supabase = type(self).supabase  # la copia original, la que usan las vistas durante la prueba
+        alerta = supabase.tables['alerta'][0]
+        estado_antes = alerta.get('estado_confirmacion')
+        self.addCleanup(alerta.__setitem__, 'estado_confirmacion', estado_antes)
+
+        def actualizar(tabla, datos, params=None, return_representation=False):
+            supabase.update(tabla, datos, params)
+            return [r for r in supabase.tables[tabla] if supabase._matches(r, params or {})]
+
+        with mock.patch('ml_engine.views_ops.supabase_client.update', side_effect=actualizar):
+            response = client.post(reverse('ml_engine:leak_alert_attend', args=[alerta['id_alerta']]), {}, format='json')
+        self.assertEqual(response.status_code, 200)
+        dato = next(a for a in client.get(reverse('ml_engine:leak_alerts')).json()['alertas']
+                    if a['id_alerta'] == alerta['id_alerta'])
+        self.assertEqual((dato['estado'], dato['atendida']), ('resuelta', True))
+
+    def test_historial_de_predicciones_por_fechas(self):
+        # PB058: la web y la app ven las predicciones anteriores filtradas por fecha.
+        client = APIClient()
+        client.force_authenticate(self.admin)
+        hoy = timezone.localdate()
+        url = reverse('ml_engine:prediction_history')
+        hoy_txt = hoy.isoformat()
+        con_hoy = client.get(url, {'desde': hoy_txt, 'hasta': hoy_txt}).json()['predicciones']
+        self.assertTrue(con_hoy)
+        self.assertIn(con_hoy[0]['nivel_riesgo'], ('bajo', 'medio', 'alto', 'critico'))
+        ayer = (hoy - timedelta(days=1)).isoformat()
+        self.assertEqual(client.get(url, {'hasta': ayer}).json()['predicciones'], [])
+        self.assertEqual(client.get(url, {'desde': hoy_txt, 'hasta': ayer}).status_code, 400)
+        self.client.force_login(self.admin)
+        pagina = self.client.get(reverse('ml_engine:dashboard'), {'desde': hoy_txt, 'hasta': ayer})
+        self.assertContains(pagina, 'Historial de predicciones')
+        self.assertContains(pagina, 'La fecha de inicio no puede ser posterior')
 
     def test_un_usuario_normal_no_ve_los_avisos_con_datos_del_titular(self):
         self.client.force_login(self.user)

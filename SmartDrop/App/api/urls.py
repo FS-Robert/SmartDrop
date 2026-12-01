@@ -1,5 +1,12 @@
 from django.urls import path
 
+from ..asistente.vistas import (
+    AsistenteConversacionesView,
+    AsistenteConversacionView,
+    AsistenteEstadoView,
+    AsistenteTurnoView,
+    AsistenteVozView,
+)
 from .views_auth import MobileLoginView, MobileLogoutView, MobileMeView, MobileRefreshView, MobileRegisterView
 from .views_mobile_data import (
     MobileEstadoAguaView,
@@ -18,6 +25,7 @@ from .views_mobile_profile import MobileNotificacionesView, MobilePerfilView, Mo
 from .views_mobile_search import MobileBusquedaGlobalView
 from .views_mobile_reports import (
     MobileReporteAdjuntarView,
+    MobileReporteAtenderView,
     MobileReporteDetalleView,
     MobileReportesCatalogoView,
     MobileReportesComunidadView,
@@ -49,5 +57,13 @@ urlpatterns = [
     path('api/reportes/catalogo/', MobileReportesCatalogoView.as_view(), name='mobile_reportes_catalogo'),
     path('api/reportes/comunidad/', MobileReportesComunidadView.as_view(), name='mobile_reportes_comunidad'),
     path('api/reportes/<int:reporte_id>/', MobileReporteDetalleView.as_view(), name='mobile_reporte_detalle'),
+    path('api/reportes/<int:reporte_id>/atender/', MobileReporteAtenderView.as_view(), name='mobile_reporte_atender'),
     path('api/reportes/<int:reporte_id>/adjuntar/', MobileReporteAdjuntarView.as_view(), name='mobile_reporte_adjuntar'),
+    path('api/asistente/', AsistenteEstadoView.as_view(), name='mobile_asistente'),
+    path('api/asistente/turno/', AsistenteTurnoView.as_view(), name='mobile_asistente_turno'),
+    path('api/asistente/voz/', AsistenteVozView.as_view(), name='mobile_asistente_voz'),
+    path('api/asistente/conversaciones/', AsistenteConversacionesView.as_view(),
+         name='mobile_asistente_conversaciones'),
+    path('api/asistente/conversaciones/<int:conversacion_id>/', AsistenteConversacionView.as_view(),
+         name='mobile_asistente_conversacion'),
 ]

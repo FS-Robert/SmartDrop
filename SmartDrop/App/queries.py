@@ -56,12 +56,12 @@ def users_by_id(ids, columns):
 
     Devuelve {} si no hay ids o si Supabase falla (los nombres son decorativos en todas las vistas).
     """
-    ids = sorted({str(i) for i in ids if i is not None and str(i).strip()})
+    ids = sorted({str(i).strip() for i in ids if i is not None and str(i).strip().isdigit()})
     if not ids:
         return {}
     try:
         rows = supabase_client.select(
-            'usuario', columns, {'id_usuario': f"in.({','.join(ids)})", 'limit': str(len(ids))},
+            'usuario', columns, {'id_usuario': supabase_client.ids_in(ids), 'limit': str(len(ids))},
         )
     except supabase_client.SupabaseError:
         return {}
@@ -83,7 +83,7 @@ def user_viviendas(user):
         VIVIENDAS_CACHE_SECONDS,
         lambda: supabase_client.select(
             'vivienda',
-            'id_vivienda,nic,direccion,telefono_titular',
+            'id_vivienda,nic,direccion,telefono_titular,id_vivienda_lecturas',
             {'id_usuario_propietario': f'eq.{owner}', 'limit': '1000'},
         ),
     )
@@ -217,9 +217,19 @@ def tank_summary(level, sensores, tanques):
     return round(display_capacity * percentage / 100, 2), percentage, display_capacity
 
 
+def reading_source_id(vivienda):
+    """Casa de la que se toman las lecturas: la misma o, si comparte sensores con otra, esa otra.
+
+    Así dos casas distintas (por ejemplo NIC-0004 y NIC-0001) ven lo mismo que mide un solo ESP32.
+    """
+    return vivienda.get('id_vivienda_lecturas') or vivienda.get('id_vivienda')
+
+
 def _in_filter(viviendas):
-    ids = [str(row['id_vivienda']) for row in viviendas if row.get('id_vivienda')]
-    return f"in.({','.join(ids)})" if ids else None
+    ids = list(dict.fromkeys(
+        str(reading_source_id(row)) for row in viviendas if str(reading_source_id(row) or '').isdigit()
+    ))
+    return supabase_client.ids_in(ids) if ids else None
 
 
 def _consumption_rows(in_filter):
@@ -314,7 +324,7 @@ def _fetch_flow_readings(in_filter, sensor_ids, since, until):
     """
     base = {
         'id_vivienda': in_filter,
-        'id_sensor': f"in.({','.join(sensor_ids)})",
+        'id_sensor': supabase_client.ids_in(sensor_ids),
         'and': f'(fecha_registro.gte.{since.isoformat()},fecha_registro.lt.{until.isoformat()})',
         'order': 'fecha_registro.desc',
         'limit': str(FLOW_PAGE_SIZE),
@@ -515,7 +525,7 @@ def _parse_reading_ts(raw):
 def _sensor_rows_between(sensor_id, since, until=None, columns='fecha_registro,valor'):
     """Lecturas (de todas las viviendas) de un sensor desde `since` (inclusive) hasta `until`, paginando."""
     params = {
-        'id_sensor': f'in.({sensor_id})',
+        'id_sensor': supabase_client.ids_in([sensor_id]),
         'fecha_registro': f'gte.{_fmt_utc(since)}',
         'order': 'fecha_registro.asc,id_lectura.asc',
         'limit': str(SENSOR_PAGE),

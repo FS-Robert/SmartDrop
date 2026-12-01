@@ -144,6 +144,30 @@
     items.forEach(function (el) { observer.observe(el); });
   }
 
+  // ── Barras y tanques que se llenan al aparecer (de vacío hasta su nivel) ──
+  function setupMeters() {
+    var fills = Array.prototype.slice.call(document.querySelectorAll('.meter-fill'));
+    if (!fills.length || !hasObserver) return;
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        observer.unobserve(entry.target);
+        var fill = entry.target;
+        var final = fill.style.width;
+        if (!final || fill.dataset.llenado) return;
+        fill.dataset.llenado = '1';
+        fill.style.transition = 'none';
+        fill.style.width = '0%';
+        void fill.offsetWidth;  // fuerza a que el navegador vea el "vacío" antes de llenar
+        fill.style.transition = 'width 1.1s cubic-bezier(.22, 1, .36, 1)';
+        // Si otro script ya cambió el nivel mientras tanto, se respeta ese valor.
+        window.requestAnimationFrame(function () { if (fill.style.width === '0%') fill.style.width = final; });
+        window.setTimeout(function () { fill.style.transition = ''; }, 1200);
+      });
+    }, { threshold: 0.2 });
+    fills.forEach(function (el) { observer.observe(el); });
+  }
+
   // ── Onda al pulsar un botón ───────────────────────────────────────────
   function setupRipple() {
     document.addEventListener('pointerdown', function (event) {
@@ -166,6 +190,7 @@
     try {
       setupReveal();
       setupCountUp();
+      setupMeters();
       setupRipple();
     } catch (error) {
       // El movimiento es un adorno: si algo falla, la página queda tal cual.

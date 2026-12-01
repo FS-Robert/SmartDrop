@@ -374,3 +374,62 @@
     transition: none;
   }
 }
+
+/* Detección en vivo · Modo de Prueba Nocturna (PB026) */
+.night-test { margin-bottom: 1.25rem; }
+.night-test .panel-title { display: flex; align-items: center; gap: .4rem; }
+.night-test-switch { display: inline-flex; align-items: center; gap: .5rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.night-test-switch input { width: 2.6rem; height: 1.4rem; accent-color: var(--color-primary, #1f6feb); cursor: pointer; }
+
+/* Calidad de los datos (PB055) */
+.calidad-tiles { margin: 1rem 0; }
+.calidad-invalidas { overflow-x: auto; }
+
+/* PB034: fugas activas ordenadas por severidad y botón "Marcar como atendida" */
+.alert-item.alert-item--critica {
+  border-color: var(--c-bad-dot);
+  box-shadow: inset 6px 0 0 var(--c-bad-dot);
+}
+
+.alert-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.alert-item.atendida {
+  background: var(--c-surface-2);
+  border-color: var(--c-line);
+  box-shadow: none;
+}
+
+.alert-atendidas > .alert-item {
+  margin-top: var(--s-3);
+}
+
+/* PB058: filtro de fechas del historial de predicciones */
+#historial-predicciones .filtros-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s-3);
+  margin-bottom: var(--s-4);
+}
+
+/* PB060: Umbral de Alerta de Presión */
+.pressure-threshold { margin-bottom: 1.25rem; }
+.pressure-threshold .panel-title { display: flex; align-items: center; gap: .4rem; }
+.umbral-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s-3); margin-top: var(--s-3); }
+.umbral-form .field { margin: 0; min-width: 10rem; }
+#umbral-estado { margin-top: var(--s-2); }
+#umbral-estado.is-error { color: var(--c-bad); }
+
+/* PB058: aviso de carga o error de la gráfica y hora de la última actualización */
+.zone-chart-estado { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); padding: var(--s-4); border-radius: var(--r-sm); background: var(--c-surface-2); color: var(--c-ink-2); }
+.zone-chart-estado[hidden] { display: none; }
+.zone-chart-estado p { margin: 0; }
+.zone-actualizado { margin-top: var(--s-2); font-size: var(--t-xs); }
+
+/* Mientras carga, la caja de la gráfica es solo la silueta gris (sin fondo ni relleno). */
+.zone-chart-estado--cargando { display: block; padding: 0; background: none; }

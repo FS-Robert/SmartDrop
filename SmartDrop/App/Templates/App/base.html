@@ -8,10 +8,13 @@
   <meta name="theme-color" content="#E6F4FC"/>
   <link rel="icon" type="image/png" href="{% static 'App/img/LogoSmartDrop.png' %}"/>
   <link rel="stylesheet" href="{% static 'App/fonts/tabler/tabler-icons-subset.css' %}?v=2.47"/>
+  <link rel="stylesheet" href="{% static 'App/fonts/tabler/tabler-icons-extra.css' %}?v=20261025-1"/>
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@600;700;800&display=swap" rel="stylesheet"/>
-  <link rel="stylesheet" href="{% static 'App/css/smartdrop.css' %}?v=20261018-agua1"/>
+  <link rel="stylesheet" href="{% static 'App/css/tokens.css' %}?v=20261130-1"/>
+  <link rel="stylesheet" href="{% static 'App/css/smartdrop.css' %}?v=20261130-tok1"/>
+  {% if gotita %}<link rel="stylesheet" href="{% static 'App/css/gotita.css' %}?v=20261130-2"/>{% endif %}
   {% block extra_css %}{% endblock %}
   <script>
     (function () {
@@ -73,6 +76,7 @@
             <ul class="nav-list" aria-labelledby="nav-g-operacion">
               <li><a href="{% url 'admin_panel' %}" class="nav-link {% block nav_admin %}{% endblock %}"><i class="ti ti-layout-grid" aria-hidden="true"></i><span>Panel general</span></a></li>
               <li><a href="{% url 'valvulas' %}" class="nav-link {% block nav_valvulas %}{% endblock %}"><i class="ti ti-toggle-left" aria-hidden="true"></i><span>Electroválvulas</span></a></li>
+              <li><a href="{% url 'registro_manual' %}" class="nav-link {% block nav_registro_manual %}{% endblock %}"><i class="ti ti-plus" aria-hidden="true"></i><span>Registro manual</span></a></li>
             </ul>
           </div>
           <div class="nav-group">
@@ -85,8 +89,16 @@
           <div class="nav-group">
             <p class="nav-group-title" id="nav-g-comunidad">Comunidad</p>
             <ul class="nav-list" aria-labelledby="nav-g-comunidad">
+              <li><a href="{% url 'admin_consumo' %}" class="nav-link {% block nav_admin_consumo %}{% endblock %}"><i class="ti ti-report-analytics" aria-hidden="true"></i><span>Consumo por usuario</span></a></li>
               <li><a href="{% url 'admin_reportes' %}" class="nav-link {% block nav_admin_reportes %}{% endblock %}"><i class="ti ti-list-details" aria-hidden="true"></i><span>Problemas reportados</span></a></li>
               <li><a href="{% url 'alertas_historial' %}" class="nav-link {% block nav_admin_alertas %}{% endblock %}"><i class="ti ti-history" aria-hidden="true"></i><span>Historial de alertas</span></a></li>
+            </ul>
+          </div>
+          <div class="nav-group">
+            <p class="nav-group-title" id="nav-g-ayuda">Ayuda</p>
+            <ul class="nav-list" aria-labelledby="nav-g-ayuda">
+              <li><a href="{% url 'manual_admin' %}" class="nav-link {% block nav_manual_admin %}{% endblock %}"><i class="ti ti-book" aria-hidden="true"></i><span>Manual del administrador</span></a></li>
+              <li><a href="{% url 'manual_tecnico' %}" class="nav-link {% block nav_manual_tecnico %}{% endblock %}"><i class="ti ti-code" aria-hidden="true"></i><span>Manual técnico</span></a></li>
             </ul>
           </div>
         {% else %}
@@ -125,6 +137,8 @@
             <p class="nav-group-title" id="nav-g-cuenta">Cuenta</p>
             <ul class="nav-list" aria-labelledby="nav-g-cuenta">
               <li><a href="{% url 'usuario' %}" class="nav-link {% block nav_usuario %}{% endblock %}"><i class="ti ti-user" aria-hidden="true"></i><span>Mi perfil</span></a></li>
+              <li><a href="{% url 'manual_usuario' %}" class="nav-link {% block nav_manual %}{% endblock %}"><i class="ti ti-book" aria-hidden="true"></i><span>Manual de usuario</span></a></li>
+              <li><a href="{% url 'dashboard' %}?tutorial=1" class="nav-link" data-abrir-tutorial><i class="ti ti-info-circle" aria-hidden="true"></i><span>Ver tutorial</span></a></li>
             </ul>
           </div>
         {% endif %}
@@ -350,14 +364,37 @@
     }());
   </script>
 
+  <!-- Aviso fijo cuando se va el internet: lo que se ve en pantalla puede no estar al día. -->
+  <div class="aviso-conexion" id="aviso-conexion" role="status" aria-live="polite" hidden>
+    <i class="ti ti-alert-triangle" aria-hidden="true"></i>
+    <span>Sin conexión a internet. Lo que ves puede no estar al día; se actualizará solo cuando vuelva.</span>
+  </div>
+  <script>
+    (function () {
+      const aviso = document.getElementById('aviso-conexion');
+      function pintar() { aviso.hidden = navigator.onLine; }
+      window.addEventListener('online', pintar);
+      window.addEventListener('offline', pintar);
+      pintar();
+    }());
+  </script>
+
   {% if user.is_authenticated %}
     <script src="{% static 'App/js/sensor_realtime.js' %}"></script>
   {% endif %}
   {% if user.is_authenticated and user.rol_id == 2 %}
     <script src="{% static 'App/js/admin_leak_alerts.js' %}" data-alerts-url="{% url 'ml_engine:leak_alerts' %}" data-leaks-url="{% url 'ml_engine:leaks' %}"></script>
+    <script src="{% static 'App/js/admin_report_alerts.js' %}?v=20261130-pb029" data-url="{% url 'admin_reportes_nuevos' %}"></script>
+  {% elif user.is_authenticated %}
+    <script src="{% static 'App/js/alertas_sector.js' %}"></script>
+    <script src="{% static 'App/js/tutorial.js' %}?v=20261127-pb045b" data-inicio="{% url 'dashboard' %}"></script>
   {% endif %}
-  <script src="{% static 'App/js/sd_motion.js' %}?v=20261011-zona2"></script>
+  <script src="{% static 'App/js/sd_motion.js' %}?v=20261130-1"></script>
+  <script src="{% static 'App/js/rango_fechas.js' %}?v=20261127-pb038"></script>
   {% include 'App/_cerrar_sesion_form.html' %}
+  {% if gotita %}
+    {% include 'App/_gotita.html' %}
+  {% endif %}
   {% block extra_js %}{% endblock %}
 </body>
 </html>

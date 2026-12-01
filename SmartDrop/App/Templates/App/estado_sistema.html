@@ -5,7 +5,8 @@
 {% block extra_css %}<link rel="stylesheet" href="{% static 'App/css/pages/sensores.css' %}?v=20261018-agua1">{% endblock %}
 
 {% block content %}
-<header class="page-head">
+<header class="page-head page-head--agua agua-escena">
+  {% include 'App/_agua_fondo.html' %}
   <div>
     <h1 class="page-title">Estado del sistema</h1>
     <p class="page-lede">Si hay suministro de agua hacia tu zona en este momento.</p>

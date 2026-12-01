@@ -70,6 +70,11 @@ if not DEBUG:
     # HSTS: el navegador ya no intenta entrar por HTTP (evita que alguien en la misma red quite el HTTPS).
     SECURE_HSTS_SECONDS = int(os.environ.get('SECURE_HSTS_SECONDS', str(60 * 60 * 24 * 365)))
 
+# No contarle a otras páginas desde qué pantalla de SmartDrop se llegó.
+SECURE_REFERRER_POLICY = 'same-origin'
+# La página no se puede mostrar dentro de otra.
+X_FRAME_OPTIONS = 'DENY'
+
 
 # Application definition
 
@@ -90,6 +95,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'App.seguridad_web.CabecerasDeSeguridad',
     'django.middleware.gzip.GZipMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -129,6 +135,14 @@ CACHES = {
     'default': {
         'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
         'LOCATION': 'smartdrop',
+        # Con el límite de fábrica (300) Gotita (contexto, avisos, nombres) desplazaba los datos cacheados.
+        'OPTIONS': {'MAX_ENTRIES': 5000},
+    },
+    # Audios de la voz natural de Gotita (hasta ~400 KB cada uno): aparte y con pocos, para acotar la memoria.
+    'gotita_audio': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'smartdrop-gotita-audio',
+        'OPTIONS': {'MAX_ENTRIES': 150},
     },
     # Contadores de los límites de uso (App/seguridad.py), aparte para no desplazar los datos cacheados.
     'limites': {
@@ -289,8 +303,26 @@ MQTT_BROKER_PORT = os.environ.get('MQTT_BROKER_PORT', '8883')
 MQTT_USERNAME = os.environ.get('MQTT_USERNAME', '')
 MQTT_PASSWORD = os.environ.get('MQTT_PASSWORD', '')
 MQTT_CA_CERT = os.environ.get('MQTT_CA_CERT', '')
+# Ingesta de lecturas MQTT dentro del servidor (reemplaza a consumer.js en la laptop, DEF-17).
+# Solo el servidor la enciende: si también la enciendes en tu computadora, cada lectura se guardaría dos veces.
+MQTT_INGESTA_ENABLED = os.environ.get('MQTT_INGESTA_ENABLED', '0').strip().lower() in ('1', 'true', 'yes')
 
-# Clave que el ESP32 (y deploy/simulador_lecturas.py) mandan en la cabecera X-Api-Key al enviar lecturas.
+# Detección de fugas al instante (ml_engine/leaks/realtime.py, PB026).
+LEAK_RT_NIGHT_START = int(os.environ.get('LEAK_RT_NIGHT_START', '3'))           # hora en que empieza la revisión nocturna
+LEAK_RT_NIGHT_END = int(os.environ.get('LEAK_RT_NIGHT_END', '6'))               # hora en que termina
+LEAK_RT_FLOW_MIN_LPM = float(os.environ.get('LEAK_RT_FLOW_MIN_LPM', '0.5'))      # flujo que cuenta como "agua corriendo"
+LEAK_RT_FLOW_SECONDS = float(os.environ.get('LEAK_RT_FLOW_SECONDS', '20'))       # segundos seguidos para avisar
+LEAK_RT_PRESSURE_THRESHOLD_KPA = float(os.environ.get('LEAK_RT_PRESSURE_THRESHOLD_KPA', '5'))  # umbral de calibración (BAJA del ESP32)
+LEAK_RT_PRESSURE_DROP_KPA = float(os.environ.get('LEAK_RT_PRESSURE_DROP_KPA', '3'))  # caída en ~10 s que se considera repentina
+LEAK_RT_COOLDOWN_MINUTES = float(os.environ.get('LEAK_RT_COOLDOWN_MINUTES', '10'))  # no repetir el mismo aviso antes de esto
+
+# Respaldos automáticos (App/respaldos.py, PB064): cifrados con RESPALDO_CLAVE y subidos a Supabase Storage.
+RESPALDO_CLAVE = os.environ.get('RESPALDO_CLAVE', '')
+RESPALDO_DIR = os.environ.get('RESPALDO_DIR', '').strip() or str(BASE_DIR / 'respaldos')
+RESPALDO_BUCKET = os.environ.get('RESPALDO_BUCKET', 'respaldos').strip() or 'respaldos'
+RESPALDO_DIAS = int(os.environ.get('RESPALDO_DIAS', '14'))
+
+# Clave que el ESP32 manda en la cabecera X-Api-Key al enviar lecturas.
 # Sin ella, /api/lecturas/ solo acepta lecturas con DEBUG=True.
 LECTURAS_API_KEY = os.environ.get('LECTURAS_API_KEY', '').strip()
 
@@ -332,6 +364,25 @@ JWT_SIGNING_KEY = os.environ.get('JWT_SIGNING_KEY', '').strip() or SECRET_KEY
 if not DEBUG and (JWT_SIGNING_KEY.startswith('django-insecure-') or len(JWT_SIGNING_KEY) < 40):
     raise ImproperlyConfigured('JWT_SIGNING_KEY es muy corta. Genera una con secrets.token_urlsafe(50).')
 
+# Límites de Gotita y de la válvula (App/ratelimit.py). RATELIMIT_OVERRIDES="valvula_comando=10/m" ajusta
+# límites sin tocar código; RATELIMIT_ENABLED=0 los apaga (solo para pruebas de carga, nunca en el servidor).
+RATELIMIT_ENABLED = os.environ.get('RATELIMIT_ENABLED', '1').strip().lower() not in ('0', 'false', 'no')
+RATELIMIT_OVERRIDES = {
+    scope.strip(): rate.strip()
+    for scope, _, rate in (
+        item.partition('=') for item in os.environ.get('RATELIMIT_OVERRIDES', '').split(',') if '=' in item
+    )
+    if scope.strip() and rate.strip()
+}
+
+# Temporizador de la válvula: cada cuántos segundos se revisa que ninguna apertura temporizada quede abierta
+# (por ejemplo, tras reiniciar el servidor). Ver App/valve_service.py.
+# Solo el servidor lo enciende (deploy/seguridad_env.sh pone VALVE_WATCHDOG_ENABLED=1): un `runserver` con el .env
+# apuntando al Supabase y al MQTT reales cerraría válvulas de producción con sus propios temporizadores.
+VALVE_WATCHDOG_ENABLED = os.environ.get('VALVE_WATCHDOG_ENABLED', '0').strip().lower() in ('1', 'true', 'yes')
+VALVE_WATCHDOG_SECONDS = float(os.environ.get('VALVE_WATCHDOG_SECONDS', '30'))
+VALVE_WATCHDOG_START_DELAY_SECONDS = float(os.environ.get('VALVE_WATCHDOG_START_DELAY_SECONDS', '10'))
+
 SIMPLE_JWT = {
     'SIGNING_KEY': JWT_SIGNING_KEY,
     # Corto a propósito: al renovarlo se vuelve a leer el rol y el estado de la cuenta en Supabase,
@@ -343,3 +394,25 @@ SIMPLE_JWT = {
     'USER_ID_CLAIM': 'id_usuario',
     'UPDATE_LAST_LOGIN': False,
 }
+
+# Gotita, la asistente de voz (App/asistente/). La llave de Claude solo vive en el .env del servidor y
+# nunca se manda a la web ni a la app. ASISTENTE_ACTIVO=0 apaga a Gotita para todos.
+ASISTENTE_ACTIVO = os.environ.get('ASISTENTE_ACTIVO', '1').strip().lower() not in ('0', 'false', 'no')
+ASISTENTE_MODELO = os.environ.get('ANTHROPIC_MODEL', '').strip() or 'claude-sonnet-5-5'
+ASISTENTE_LIMITE_DIARIO = int(os.environ.get('ASISTENTE_LIMITE_DIARIO', '150') or 150)
+# Voz natural de Gotita con ElevenLabs (la llave ELEVENLABS_API_KEY también vive solo en el .env).
+# Sin llave, Gotita usa la voz del navegador o del teléfono.
+ELEVENLABS_VOZ = os.environ.get('ELEVENLABS_VOICE_ID', '').strip() or 'EXAVITQu4vr4xnSDxMaL'
+ELEVENLABS_MODELO = os.environ.get('ELEVENLABS_MODEL', '').strip() or 'eleven_flash_v2_5'
+ASISTENTE_VOZ_POR_DIA = int(os.environ.get('ASISTENTE_VOZ_POR_DIA', '400') or 400)
+# Dictado: ElevenLabs pasa a texto lo que dice la persona y detecta solo si habla español o inglés.
+# La llave necesita el permiso "Speech to Text"; sin él, se usa el dictado del navegador.
+ELEVENLABS_DICTADO_MODELO = os.environ.get('ELEVENLABS_STT_MODEL', '').strip() or 'scribe_v2'
+ASISTENTE_DICTADO_POR_DIA = int(os.environ.get('ASISTENTE_DICTADO_POR_DIA', '300') or 300)
+# Topes de todo el sistema por día (todas las cuentas juntas), por si alguien crea muchas cuentas.
+ASISTENTE_LIMITE_GLOBAL_DIARIO = int(os.environ.get('ASISTENTE_LIMITE_GLOBAL_DIARIO', '3000') or 3000)
+ASISTENTE_VOZ_GLOBAL_DIARIO = int(os.environ.get('ASISTENTE_VOZ_GLOBAL_DIARIO', '3000') or 3000)
+
+# Reporte de consumo del admin (PB032): límite de consumo de la comunidad, en m³ por vivienda al mes.
+# Es el valor inicial; el administrador lo puede cambiar desde la pantalla del reporte.
+CONSUMO_LIMITE_M3_MES = float(os.environ.get('CONSUMO_LIMITE_M3_MES', '20') or 20)

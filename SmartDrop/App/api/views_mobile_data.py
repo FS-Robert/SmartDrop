@@ -31,7 +31,7 @@ def _readings_for_sensors(sensor_ids, since=None, limit=5000):
     if not ids:
         return []
     params = {
-        'id_sensor': f"in.({','.join(ids)})",
+        'id_sensor': supabase_client.ids_in(ids),
         'order': 'fecha_registro.desc',
         'limit': str(limit),
     }
@@ -225,6 +225,16 @@ class MobileEstadoAguaView(APIView):
                 'color': 'rojo' if outside else 'verde',
                 'fecha': reading.get('fecha_registro'),
             }
+            if any(name in _sensor_type(sensor) for name in ('presion', 'pressure')):
+                # La presión usa los mismos rangos en kPa que la web y el ESP32 (normal de 5 a 20 kPa),
+                # no los límites guardados del sensor, para que la app diga lo mismo que la web.
+                from ..views import _PRESSURE_LABELS, _friendly_pressure_message
+                mensaje, nivel = _friendly_pressure_message(value)
+                result.update({
+                    'estado': _PRESSURE_LABELS.get(nivel, 'Sin datos'),
+                    'descripcion': mensaje,
+                    'color': {'normal': 'verde', 'baja': 'amarillo'}.get(nivel, 'rojo'),
+                })
             if any(name in _sensor_type(sensor) for name in ('tds', 'calidad', 'ph')):
                 result.update({
                     'valor_ppm': value,
@@ -245,7 +255,6 @@ class MobileEstadoAguaView(APIView):
                     'capacidad_maxima_litros': capacity,
                     'barriles_disponibles': round(liters / 158.987, 2),
                     'capacidad_maxima_barriles': round(capacity / 158.987, 2),
-                    'bomba_estado': None,
                     'autonomia_estimada_texto': None,
                 })
             return result
@@ -294,9 +303,9 @@ class MobileGraficasView(APIView):
         desde = _parse_range_param(request.query_params.get('desde'))
         hasta = _parse_range_param(request.query_params.get('hasta'))
         if desde is None:
-            desde = datetime.utcnow() - timedelta(days=1)
+            desde = datetime.now(dt_timezone.utc).replace(tzinfo=None) - timedelta(days=1)
         if hasta is None:
-            hasta = datetime.utcnow()
+            hasta = datetime.now(dt_timezone.utc).replace(tzinfo=None)
 
         if es_admin:
             # Admin: los sensores se comparten entre todas las viviendas; cada punto es el promedio de

@@ -154,3 +154,144 @@
 .btn-ver .count-badge {
   margin-left: var(--s-1);
 }
+
+/* ── Consumo por usuario (PB032) ─────────────────────────────────────── */
+
+.consumo-admin-filtros {
+  margin-bottom: var(--s-5);
+}
+
+.consumo-admin-filtros .filtros-row {
+  margin-bottom: 0;
+}
+
+.consumo-admin-limite {
+  margin-top: var(--s-4);
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--c-line);
+}
+
+.consumo-admin-o {
+  font-size: var(--t-sm);
+}
+
+.consumo-admin-periodo {
+  margin: 0 0 var(--s-5);
+  color: var(--c-ink-2);
+}
+
+.consumo-admin-hallazgos {
+  margin: var(--s-6) 0;
+}
+
+.consumo-admin-hallazgos ul {
+  margin: var(--s-3) 0 0;
+  padding-left: 1.2rem;
+  line-height: 1.6;
+}
+
+.consumo-admin-graficas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: var(--s-5);
+  margin-bottom: var(--s-5);
+}
+
+.consumo-admin-grafica {
+  position: relative;
+  height: 260px;
+}
+
+/* Filas resaltadas: rojo = pasa el límite, amarillo = aumento anormal */
+.data-table tr.fila-alerta > * {
+  background: var(--c-bad-bg);
+}
+
+.data-table tr.fila-aviso > * {
+  background: var(--c-warn-bg);
+}
+
+.consumo-admin-leyenda {
+  padding: 0 var(--s-2);
+  border-radius: var(--r-xs);
+  font-weight: 600;
+}
+
+.consumo-admin-leyenda--excede {
+  background: var(--c-bad-bg);
+  color: var(--c-bad);
+}
+
+.consumo-admin-leyenda--anormal {
+  background: var(--c-warn-bg);
+  color: var(--c-warn);
+}
+
+.admin-consumo-tabla {
+  max-height: 28rem;
+  overflow-y: auto;
+}
+
+.admin-consumo-mas {
+  margin-top: var(--s-3);
+}
+
+.consumo-admin-aviso {
+  margin-bottom: var(--s-5);
+}
+
+@media print {
+  .no-imprimir {
+    display: none !important;
+  }
+
+  .consumo-admin-grafica {
+    height: 220px;
+  }
+}
+
+/* ── Registro manual (PB054) ────────────────────────────────────────────── */
+.registro-manual-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: var(--s-5);
+  align-items: start;
+}
+.registro-manual-campos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-4);
+}
+.registro-manual-form .req { color: var(--c-bad); }
+.registro-manual-grid .panel-title { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-4); }
+.registro-manual-lista-titulo { padding: var(--s-4) var(--s-5) 0; }
+@media (max-width: 900px) {
+  .registro-manual-grid,
+  .registro-manual-campos { grid-template-columns: 1fr; }
+}
+
+/* ── Cortes de agua en Problemas reportados (PB042) ─────────────────────── */
+.cortes-resumen { margin-bottom: var(--s-5); }
+.cortes-resumen .panel-title { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-4); }
+.cortes-datos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--s-4);
+  margin: 0;
+}
+.cortes-datos dt { font-size: .85em; color: var(--c-ink-2); }
+.cortes-datos dd { margin: var(--s-1) 0 0; font-size: 1.25em; font-weight: 600; }
+.cortes-nota { margin-top: var(--s-4); font-size: .85em; }
+.reporte-zona { font-size: .85em; margin-top: var(--s-1); }
+
+/* PB061: botones "Atender" y "Abrir" juntos en la fila del reporte */
+.reporte-acciones {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s-2);
+}
+
+.form-atender {
+  margin: 0;
+}

@@ -4,7 +4,6 @@ import hmac
 import json
 import logging
 import math
-import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone as dt_timezone
 from asgiref.sync import async_to_sync
@@ -22,11 +21,12 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from .forms import LoginForm, UsuarioProfileForm, UsuarioRegisterForm, VincularViviendaForm
-from . import preferencias, supabase_client
+from . import consumo_admin, preferencias, supabase_client, valve_service
 from .models import Usuario
 from .seguridad import fila_csv, limitar
 from . import views_reportes
 from .mqtt_service import MqttError, publish_command
+from .proteccion_agua import ValvulaBloqueada, bloqueos_activos
 from .queries import (
     NO_DATA,
     LinkViviendaError,
@@ -49,12 +49,10 @@ from .queries import (
     users_by_id,
     with_flow_consumption,
 )
+from .ratelimit import MENSAJE_LIMITE, client_ip, correo_de_la_peticion, rate_limit
 from .search_sections import matching_sections
 
 logger = logging.getLogger(__name__)
-
-_VALVE_TIMER_REGISTRY = {}
-_VALVE_TIMER_LOCK = threading.Lock()
 
 
 def _broadcast_sensor_reading(reading):
@@ -95,126 +93,16 @@ def _broadcast_sensor_reading(reading):
 
 
 def _parse_duracion_seg(request):
-    raw_value = (request.POST.get('duracion_seg') or '').strip()
-    if raw_value == '':
-        return None
-
-    try:
-        duration = int(float(raw_value))
-    except (TypeError, ValueError):
-        raise ValueError('La duración programada debe ser un número entero válido.')
-
-    if duration < 5:
-        raise ValueError('El tiempo mínimo permitido es de 5 segundos')
-
-    if duration > 120:
-        raise ValueError('Tiempo máximo permitido: 120 seg (2 min).')
-
-    return duration
+    return valve_service.parse_duracion(request.POST.get('duracion_seg'))
 
 
-def _timer_info_for_valvula(valvula_id):
-    key = str(valvula_id)
-    timer_entry = _VALVE_TIMER_REGISTRY.get(key)
-    if not timer_entry:
-        return {
-            'timer_activo': False,
-            'timer_remaining': 0,
-            'timer_end_at': None,
-            'duracion_seg': 0,
-        }
-
-    expires_at = timer_entry.get('expires_at')
-    timer_remaining = 0
-    if expires_at is not None:
-        timer_remaining = max(0, int((expires_at - timezone.now()).total_seconds()))
-
-    return {
-        'timer_activo': True,
-        'timer_remaining': timer_remaining,
-        'timer_end_at': expires_at.isoformat() if expires_at is not None else None,
-        'duracion_seg': timer_entry.get('duracion_seg', 0),
-    }
-
-
-def _cancel_active_timer(valvula_id):
-    key = str(valvula_id)
-    timer_entry = None
-    with _VALVE_TIMER_LOCK:
-        timer_entry = _VALVE_TIMER_REGISTRY.pop(key, None)
-
-    if timer_entry is not None:
-        timer = timer_entry.get('timer')
-        if timer is not None and timer.is_alive():
-            timer.cancel()
-
-    return timer_entry
-
-
-def _execute_cierre_automatico(valvula_id, duracion_seg):
-    try:
-        rows = supabase_client.select(
-            'valvula',
-            'id_valvula,nombre,estado_actual,topic_mqtt_comando',
-            {'id_valvula': f'eq.{valvula_id}', 'limit': '1'},
-        )
-        valvula = rows[0] if rows else None
-        if not valvula:
-            logger.warning('No se encontró la válvula %s para cierre automático.', valvula_id)
-            return
-
-        topic = valvula.get('topic_mqtt_comando')
-        if topic:
-            publish_command(topic, 'cerrar')
-
-        supabase_client.update(
-            'valvula',
-            {
-                'estado_actual': 'cerrada',
-                'ultima_apertura': None,
-            },
-            {'id_valvula': f'eq.{valvula_id}'},
-        )
-
-        log_payload = {
-            'id_valvula': valvula['id_valvula'],
-            'accion': 'cerrar',
-            'estado_anterior': valvula.get('estado_actual') or 'desconocida',
-            'estado_nuevo': 'cerrada',
-            'tipo_activacion': 'temporizado',
-            'id_usuario': None,
-            'fecha_hora': timezone.now().isoformat(),
-            'ip_dispositivo': 'temporizador',
-            'origen_accion': 'web',
-            'duracion_programada': duracion_seg,
-            'duracion_real': duracion_seg,
-            'razon': 'Cierre automático - Tiempo completado',
-        }
-        supabase_client.insert('log_valvula', log_payload)
-    except Exception:
-        logger.exception('No se pudo ejecutar el cierre automático de la válvula %s.', valvula_id)
-    finally:
-        _cancel_active_timer(valvula_id)
-
-
-def _start_timer_for_valvula(valvula_id, duracion_seg):
-    _cancel_active_timer(valvula_id)
-    expires_at = timezone.now() + timedelta(seconds=duracion_seg)
-    timer = threading.Timer(duracion_seg, _execute_cierre_automatico, args=(valvula_id, duracion_seg))
-    timer.daemon = True
-    with _VALVE_TIMER_LOCK:
-        _VALVE_TIMER_REGISTRY[str(valvula_id)] = {
-            'timer': timer,
-            'duracion_seg': duracion_seg,
-            'expires_at': expires_at,
-        }
-    timer.start()
-    return {
-        'timer_activo': True,
-        'timer_remaining': duracion_seg,
-        'timer_end_at': expires_at.isoformat(),
-        'duracion_seg': duracion_seg,
-    }
+# La lógica del temporizador vive en valve_service (compartida con la API de la app); estos nombres
+# se conservan para no romper a quien los importe desde views.
+_VALVE_TIMER_REGISTRY = valve_service._REGISTRY
+_timer_info_for_valvula = valve_service.timer_info
+_cancel_active_timer = valve_service.cancel_timer
+_execute_cierre_automatico = valve_service.cierre_automatico
+_start_timer_for_valvula = valve_service.start_timer
 
 
 # Solo las columnas que se muestran o en las que se busca (nunca `*`: la tabla usuario guarda el hash de la clave).
@@ -242,6 +130,7 @@ def _search_rows(table, search_term):
 
 
 @login_required(login_url='login')
+@rate_limit('busqueda', '30/m', key='user', methods=None)
 def busqueda_global_view(request):
     query = request.GET.get('q', '').strip()
     resultados = {
@@ -294,6 +183,35 @@ def busqueda_global_view(request):
         'total_resultados': sum(len(items) for items in resultados.values()),
         'ultima_actualizacion': 'hace unos segundos',
     })
+
+
+def _hace_cuanto(fecha):
+    """Cuándo llegó una lectura, en palabras: "hace 3 min", "hace 2 h" o el día y la hora.
+
+    Antes la página decía siempre "hace unos segundos", aunque el sensor llevara días sin mandar nada.
+    """
+    if not fecha:
+        return None
+    try:
+        momento = datetime.fromisoformat(str(fecha).replace('Z', '+00:00'))
+    except (TypeError, ValueError):
+        return None
+    if timezone.is_naive(momento):
+        momento = timezone.make_aware(momento, dt_timezone.utc)
+    segundos = max((timezone.now() - momento).total_seconds(), 0)
+    if segundos < 60:
+        return 'hace unos segundos'
+    if segundos < 3600:
+        return f'hace {int(segundos // 60)} min'
+    if segundos < 24 * 3600:
+        return f'hace {int(segundos // 3600)} h'
+    local = timezone.localtime(momento)
+    return f"el {local:%d/%m} a las {local:%H:%M}"
+
+
+def _lectura_mas_reciente(lecturas):
+    """Fecha de la lectura más nueva (la lista viene de la más reciente a la más antigua)."""
+    return next((lectura.get('fecha_registro') for lectura in lecturas if lectura.get('fecha_registro')), None)
 
 
 def _latest_readings_by_type(lecturas):
@@ -353,7 +271,20 @@ def _friendly_quality_message(tds_value):
     return _QUALITY_MESSAGES.get(state, 'Sin datos de calidad disponibles'), stars
 
 
-_PRESSURE_LABELS = {'normal': 'Estable', 'baja': 'Baja', 'alta': 'Alta', 'muy_alta': 'Muy alta'}
+_PRESSURE_LABELS = {'normal': 'Estable', 'baja': 'Baja', 'alta': 'Alta', 'muy_alta': 'Muy alta', 'fuera_rango': 'Fuera de rango'}
+
+# Rangos de presión en kPa, los mismos del ESP32 (el agua baja por gravedad, máximo ~17 kPa):
+# menos de 1 sin presión, menos de 5 baja, de 5 a 20 normal y más de 20 muy alta.
+# 'max' es el final de la escala del medidor; si la presión sigue subiendo, el número real se sigue mostrando.
+# 'sensor_max' es lo más que puede medir el MPX5700AP: una lectura negativa o arriba de eso es un error del sensor.
+PRESION_RANGOS = {'baja': 5.0, 'normal_max': 20.0, 'max': 30.0, 'sensor_max': 700.0}
+
+
+def _pressure_pct(pressure_value):
+    """Posición de la aguja del medidor (0 a 100) en la escala de 0 a 30 kPa."""
+    if pressure_value is None:
+        return 0
+    return round(min(max(safe_float(pressure_value) / PRESION_RANGOS['max'] * 100, 0), 100))
 
 
 def _friendly_pressure_message(pressure_value):
@@ -361,15 +292,16 @@ def _friendly_pressure_message(pressure_value):
     if pressure_value is None:
         return 'Sin datos de presión', 'desconocido'
     pressure = safe_float(pressure_value)
+    if pressure < 0 or pressure > PRESION_RANGOS['sensor_max']:
+        return 'Lectura fuera de rango. Revisa el sensor de presión.', 'fuera_rango'
     if pressure < 1:
-        return 'Presión muy baja. Poco flujo de agua.', 'baja'
-    elif pressure < 2:
+        return 'Sin presión. No está llegando agua.', 'baja'
+    elif pressure < PRESION_RANGOS['baja']:
         return 'Presión baja. El flujo puede ser lento.', 'baja'
-    elif pressure <= 3.5:
+    elif pressure <= PRESION_RANGOS['normal_max']:
         return 'Presión normal. Sistema funcionando correctamente.', 'normal'
-    elif pressure <= 5:
-        return 'Presión alta. Dentro de rango aceptable.', 'alta'
     else:
+        # Arriba de 20 kPa: por gravedad no debería pasar, conviene revisar.
         return 'Presión muy alta. Riesgo para el sistema.', 'muy_alta'
 
 
@@ -465,6 +397,16 @@ def _reporte_semanal_seguro(user, prefs=None):
         return None
 
 
+def _alertas_activas_o_vacio(user):
+    """Fugas detectadas en el sector del residente que siguen pendientes (PB027)."""
+    from ml_engine.leaks.sector import alertas_activas
+    try:
+        return alertas_activas(owner_id(user))
+    except Exception:
+        logger.warning('No se pudieron cargar las alertas activas del usuario %s', user.pk, exc_info=True)
+        return []
+
+
 @login_required(login_url='login')
 def dashboard(request):
     if _admin_only(request):
@@ -474,10 +416,11 @@ def dashboard(request):
     prefs = preferencias.preferencias_de(request.user)
     _reporte_semanal_seguro(request.user, prefs)
     # Válvula, bloque de comunidad y datos de la vivienda son independientes: se piden a la vez.
-    valve_status, comunidad, data = run_parallel(
+    valve_status, comunidad, data, alertas_activas = run_parallel(
         _valve_status_or_unavailable,
         lambda: views_reportes.interrupciones_y_predicciones(request.user, prefs),
         lambda: _owned_data_or_empty(request.user, consumption=True),
+        lambda: _alertas_activas_o_vacio(request.user),
     )
     viviendas, lecturas, consumption_rows = data.viviendas, data.lecturas, data.consumo
     latest = _averaged_readings_by_type(lecturas)
@@ -485,7 +428,6 @@ def dashboard(request):
     quality = _find_reading(latest, 'tds', 'calidad', 'ph')
     level = _find_reading(latest, 'nivel', 'level')
     ph = _find_reading(latest, 'ph')
-    temperature = _find_reading(latest, 'temper')
     tds_value = safe_float(quality.get('valor')) if quality else None
     quality_state, quality_badge, _ = _quality_status(tds_value)
     tank_liters, level_percentage, _ = _tank_summary(level, data.sensores, data.tanques)
@@ -509,9 +451,10 @@ def dashboard(request):
             'valor_exacto': f"{pressure_value} kPa" if pressure_value is not None else 'Sin lectura',
             'mensaje_amigable': pressure_msg,
             'estado_amigable': pressure_status,
-            # Posición de la aguja del medidor (escala de 0 a 5 kPa, igual que la página de presión).
-            'pct': round(min(max(pressure_value / 5 * 100, 0), 100)) if pressure_value is not None else 0,
+            # Posición de la aguja del medidor (escala de 0 a 30 kPa, igual que la página de presión).
+            'pct': _pressure_pct(pressure_value),
         },
+        'presion_rangos': PRESION_RANGOS,
         'calidad': {
             'estado': quality_state,
             'badge': quality_badge,
@@ -526,18 +469,19 @@ def dashboard(request):
             'badge_class': _status_badge_class(tank_status),
         },
         'consumo':  {'hoy': consumption},
+        'alertas_activas': alertas_activas,
         'valvula': valve_status,
         'stats': {
             'uptime':        'Disponible' if lecturas else 'Sin datos',
             'presion_exacta':f"{pressure_value} kPa" if pressure_value is not None else 'Sin lectura',
-            'ph':            f"{safe_float(ph.get('valor')) if ph else 0} pH",
-            'temperatura':   f"{safe_float(temperature.get('valor')) if temperature else 0}°C",
+            # Sin sensor de pH no se inventa un 0: se dice que no hay lectura.
+            'ph':            f"{safe_float(ph.get('valor'))} pH" if ph else 'Sin sensor',
         },
         'viviendas': viviendas,
         'realtime_readings': list(latest.values()),
         'recent_window': RECENT_READINGS_WINDOW,
         'comunidad': comunidad,
-        'ultima_actualizacion': 'hace unos segundos',
+        'ultima_actualizacion': _hace_cuanto(_lectura_mas_reciente(lecturas)),
     }
     return render(request, 'App/dashboard.html', context)
 
@@ -587,24 +531,6 @@ def _tank_autonomy(vivienda_id):
     return 'Sin estimación'
 
 
-def _pump_status(vivienda_id):
-    try:
-        bombas = supabase_client.select(
-            'bomba',
-            '*',
-            {'id_vivienda': f'eq.{vivienda_id}', 'limit': '1'},
-        )
-        bomba = bombas[0] if bombas else {}
-        estado = str(bomba.get('estado_actual') or bomba.get('estado') or '').lower()
-        if estado in {'encendida', 'encendido', 'activa', 'automatico', 'automatica'}:
-            return 'Enciende automáticamente'
-        if bomba:
-            return 'Apagada (Standby)'
-    except Exception:
-        pass
-    return 'Sin bomba registrada'
-
-
 @login_required(login_url='login')
 def tanque(request):
     try:
@@ -618,13 +544,12 @@ def tanque(request):
         vivienda_id = viviendas[0].get('id_vivienda') if viviendas else None
 
     if vivienda_id:
-        data, autonomia, estado_bomba = run_parallel(
+        data, autonomia = run_parallel(
             lambda: _owned_data_or_empty(request.user),
             lambda: _tank_autonomy(vivienda_id),
-            lambda: _pump_status(vivienda_id),
         )
     else:
-        data, autonomia, estado_bomba = _owned_data_or_empty(request.user), 'Sin estimación', 'Sin bomba registrada'
+        data, autonomia = _owned_data_or_empty(request.user), 'Sin estimación'
 
     level = _find_reading(_latest_readings_by_type(data.lecturas), 'nivel', 'level')
     litros, porcentaje, capacidad = _tank_summary(level, data.sensores, data.tanques)
@@ -647,7 +572,6 @@ def tanque(request):
             'nota': tank_note,
         },
         'autonomia': autonomia,
-        'estado_bomba': estado_bomba,
         'viviendas': viviendas,
         'ultima_actualizacion': 'hace unos segundos',
     }
@@ -664,7 +588,6 @@ def calidad(request):
     chlorine = _find_reading(latest, 'cloro', 'chlorine')
     turbidity = _find_reading(latest, 'turbidez', 'turbidity')
     conductivity = _find_reading(latest, 'conductividad', 'conductivity')
-    temperature = _find_reading(latest, 'temper')
     tds_value = safe_float(tds.get('valor')) if tds else None
     quality_state, quality_badge, quality_stars = _quality_status(tds_value)
     context = {
@@ -683,7 +606,6 @@ def calidad(request):
             'cloro':          safe_float(chlorine.get('valor')) if chlorine else 0,
             'turbidez':       safe_float(turbidity.get('valor')) if turbidity else 0,
             'conductividad':  safe_float(conductivity.get('valor')) if conductivity else 0,
-            'temperatura':    safe_float(temperature.get('valor')) if temperature else 0,
         },
         'viviendas': viviendas,
         'ultima_actualizacion': 'hace unos segundos',
@@ -694,7 +616,7 @@ def calidad(request):
 @login_required(login_url='login')
 def presion(request):
     data, valvula = run_parallel(lambda: _owned_data_or_empty(request.user), _valve_status_or_unavailable)
-    viviendas, sensores, lecturas = data.viviendas, data.sensores, data.lecturas
+    viviendas, lecturas = data.viviendas, data.lecturas
     pressure_rows = [row for row in lecturas if 'presion' in row.get('tipo_sensor', '') or 'pressure' in row.get('tipo_sensor', '')]
     latest_pressure = max(
         pressure_rows,
@@ -702,16 +624,8 @@ def presion(request):
         default=None,
     )
     valor = safe_float(latest_pressure.get('valor')) if latest_pressure else 0
-    pressure_sensor = next(
-        (sensor for sensor in sensores if 'presion' in str(sensor.get('tipo_sensor', '')).lower()
-         or 'pressure' in str(sensor.get('tipo_sensor', '')).lower()),
-        {},
-    )
-    configured_max = safe_float(pressure_sensor.get('rango_max'))
-    max_bar = configured_max if configured_max > 0 else 5.0
-    pct       = min(max((valor / max_bar) * 100, 0), 100)
-    # Arco SVG: longitud total del arco ≈ 251px
-    gauge_dash = int((pct / 100) * 251)
+    # La aguja usa la misma escala de 0 a 30 kPa que Inicio (no los 700 kPa que aguanta el sensor).
+    pct = _pressure_pct(valor)
     pressure_value = valor if pressure_rows else None
     pressure_message, pressure_status = _friendly_pressure_message(pressure_value)
 
@@ -722,15 +636,16 @@ def presion(request):
             'valvula':    valvula['estado'],
             'valvula_actualizada': valvula.get('ultima_actualizacion'),
             'valor':       valor,
-            'gauge_dash':  gauge_dash,
-            'needle_pos':  int(pct),
+            'needle_pos':  pct,
             'nota':       'Valor recibido desde el sensor de presión de tu vivienda.' if pressure_rows else 'No hay lecturas de presión para tu vivienda.',
             'mensaje':    pressure_message,
-            'actualizado':'Actualizado ahora' if pressure_rows else 'Sin lectura',
+            'actualizado':(f"Última lectura {_hace_cuanto(latest_pressure.get('fecha_registro')) or ''}".strip()
+                           if latest_pressure else 'Sin lectura'),
             'min_dia':    min((safe_float(row.get('valor')) for row in pressure_rows), default=0),
             'max_dia':    max((safe_float(row.get('valor')) for row in pressure_rows), default=0),
             'prom_dia':   round(sum(safe_float(row.get('valor')) for row in pressure_rows) / len(pressure_rows), 2) if pressure_rows else 0,
         },
+        'presion_rangos': PRESION_RANGOS,
         'viviendas': viviendas,
         'ultima_actualizacion': 'hace unos segundos',
     }
@@ -771,8 +686,13 @@ def consumo(request):
         month_end = selected_month.replace(day=calendar.monthrange(selected_month.year, selected_month.month)[1])
         viviendas, rows = owned_consumption(request.user, selected_month, month_end)
     except Exception:
-        # No mostrar datos de otra vivienda si la consulta no está disponible.
+        # No mostrar datos de otra vivienda si la consulta no está disponible. Se avisa que fue
+        # un problema al cargar (no que el usuario no tenga vivienda ni que se borraran sus datos).
+        logger.warning('Consumo: no se pudieron cargar las lecturas del usuario', exc_info=True)
         viviendas, rows = [], []
+        error_carga = True
+    else:
+        error_carga = False
     parsed_rows = []
     for row in rows:
         raw_date = row.get('fecha')
@@ -819,7 +739,10 @@ def consumo(request):
             'label': f'Semana {len(historial_dia_semanas) + 1}',
             'items': items,
         })
-    historial_dia = historial_dia_semanas[0]['items'] if historial_dia_semanas else []
+    # La vista "Día" abre en la semana de hoy (no en la del 1 al 7); en otro mes, abre en su primera semana.
+    semana_hoy = (today.day - 1) // 7 if selected_month == today.replace(day=1) else 0
+    semana_hoy = min(semana_hoy, max(len(historial_dia_semanas) - 1, 0))
+    historial_dia = historial_dia_semanas[semana_hoy]['items'] if historial_dia_semanas else []
     month_week_values = [0, 0, 0, 0]
     for row_date, value in parsed_rows:
         if row_date.year == selected_month.year and row_date.month == selected_month.month:
@@ -844,6 +767,15 @@ def consumo(request):
         }
         for month in year_months
     ]
+    # Meses que el usuario puede elegir en la vista "Mes": este mes y los 11 anteriores.
+    mes_hoy = today.replace(day=1)
+    meses_disponibles = []
+    for atras in range(12):
+        anio, mes = divmod(mes_hoy.year * 12 + mes_hoy.month - 1 - atras, 12)
+        meses_disponibles.append({
+            'key': f'{anio}-{mes + 1:02d}',
+            'label': f'{meses_espanol[mes].capitalize()} {anio}',
+        })
     labels_semana = [item['label'] for item in historial_semana]
     datos_semana = [item['valor'] for item in historial_semana]
     labels_dia = [item['label'] for item in historial_dia]
@@ -876,6 +808,9 @@ def consumo(request):
             'variacion_label': 'Sin datos comparables' if variation is None else f'{variation:+.2f}% vs semana anterior',
             'mes': f'{meses_espanol[selected_month.month - 1].capitalize()} {selected_month.year}',
             'mes_key': selected_month.strftime('%Y-%m'),
+            'mes_hoy_key': mes_hoy.strftime('%Y-%m'),
+            'es_mes_actual': selected_month == mes_hoy,
+            'meses_disponibles': meses_disponibles,
             'prom_dia': average_day,
             'dia_alto': highest_day,
             'dia_bajo': lowest_day,
@@ -888,10 +823,12 @@ def consumo(request):
             'historial': historial_semana,
             'historial_dia': historial_dia,
             'historial_dia_semanas': historial_dia_semanas,
+            'semana_hoy': semana_hoy,
             'historial_semana': historial_semana,
             'historial_mes': historial_mes,
         },
         'viviendas': viviendas,
+        'error_carga': error_carga,
         'ultima_actualizacion': 'hace unos segundos',
     }
     return render(request, 'App/consumo.html', context)
@@ -1151,6 +1088,37 @@ def _unusual_valve_activity(movements, now=None):
     ]
 
 
+def _fecha_local_iso(value):
+    """'2026-10-22T04:32:28+00:00' -> '2026-10-21' (día en El Salvador), para filtrar por fecha local."""
+    timestamp = _parse_valve_timestamp(value)
+    return timezone.localtime(timestamp).date().isoformat() if timestamp else ''
+
+
+def _fecha_hora_local_texto(value):
+    timestamp = _parse_valve_timestamp(value)
+    return timezone.localtime(timestamp).strftime('%d/%m/%Y %H:%M:%S') if timestamp else (value or '')
+
+
+def _agregar_tiempos_de_apertura(valvulas_lista, movimientos, now=None):
+    """Para la tarjeta: cuánto lleva abierta (si está abierta) o cuánto estuvo abierta la última vez."""
+    now = now or timezone.now()
+    for valvula in valvulas_lista:
+        valvula['segundos_abierta'] = None
+        valvula['ultimo_tiempo_abierta'] = None
+        valvula['ultimo_cierre'] = None
+        abierta_desde = _parse_valve_timestamp(valvula.get('ultima_apertura'))
+        if valve_service.esta_abierta(valvula.get('estado_actual')) and abierta_desde:
+            valvula['segundos_abierta'] = max(0, int((now - abierta_desde).total_seconds()))
+            continue
+        cierre = next((
+            movement for movement in movimientos
+            if str(movement.get('id_valvula')) == str(valvula.get('id_valvula')) and movement.get('accion') == 'cerrar'
+        ), None)
+        if cierre:
+            valvula['ultimo_cierre'] = cierre.get('fecha_hora')
+            valvula['ultimo_tiempo_abierta'] = cierre.get('duracion_real')
+
+
 @login_required(login_url='login')
 def valvulas(request):
     if not _admin_only(request):
@@ -1231,7 +1199,7 @@ def valvulas(request):
         origen = request.GET.get('origen', '').strip().lower()
         movimientos_filtrados = [
             movement for movement in movimientos
-            if (not fecha or str(movement.get('fecha_hora', '')).startswith(fecha))
+            if (not fecha or _fecha_local_iso(movement.get('fecha_hora')) == fecha)
             and (not usuario or usuario in movement.get('usuario_mostrar', '').lower())
             and (not origen or origen in str(movement.get('origen_accion', '')).lower())
         ]
@@ -1248,7 +1216,7 @@ def valvulas(request):
         writer.writerow(['Fecha', 'Válvula', 'Acción', 'Tipo', 'Usuario', 'Origen', 'IP dispositivo'])
         for movement in movimientos_filtrados:
             writer.writerow(fila_csv([
-                movement.get('fecha_hora', ''), movement.get('valvula_mostrar', ''),
+                _fecha_hora_local_texto(movement.get('fecha_hora')), movement.get('valvula_mostrar', ''),
                 movement.get('accion', ''), movement.get('tipo_mostrar', ''),
                 movement.get('usuario_mostrar', ''), movement.get('origen_accion', ''),
                 movement.get('ip_dispositivo', ''),
@@ -1273,6 +1241,7 @@ def valvulas(request):
         except Exception:
             logger.exception('No se pudo generar la alerta de actividad inusual de válvulas')
 
+    _agregar_tiempos_de_apertura(valvulas_disponibles, movimientos)
     for valvula in valvulas_disponibles:
         timer_info = _timer_info_for_valvula(valvula.get('id_valvula'))
         valvula['timer_activo'] = timer_info['timer_activo']
@@ -1291,6 +1260,7 @@ def valvulas(request):
             'origen': request.GET.get('origen', ''),
         },
         'error': error,
+        'bloqueos': bloqueos_activos(),
         'ultima_actualizacion': 'hace unos segundos',
     })
 
@@ -1303,7 +1273,7 @@ def valvula_comando(request, valvula_id):
         return redirect('dashboard')
 
     comando = (request.POST.get('comando') or '').strip().lower()
-    if comando not in {'abrir', 'cerrar'}:
+    if comando not in valve_service.COMANDOS:
         return redirect('valvulas')
 
     duracion_seg = None
@@ -1321,85 +1291,41 @@ def valvula_comando(request, valvula_id):
     valvula = None
     try:
         admin_supabase_id = _supabase_user_id(request.user)
-        rows = supabase_client.select(
-            'valvula',
-            'id_valvula,nombre,estado_actual,topic_mqtt_comando',
-            {'id_valvula': f'eq.{valvula_id}', 'limit': '1'},
+        resultado = valve_service.ejecutar_comando(
+            valvula_id, comando,
+            duracion_seg=duracion_seg if comando == 'abrir' else None,
+            id_usuario=admin_supabase_id,
+            ip=client_ip(request),
+            origen='web',
+            publish=publish_command,
         )
-        valvula = rows[0] if rows else None
-        if not valvula or not valvula.get('topic_mqtt_comando'):
-            raise MqttError('La electroválvula no tiene un topic MQTT configurado.')
-
-        timer_ya_activo = _timer_info_for_valvula(valvula_id)['timer_activo']
-        if comando == 'cerrar' and timer_ya_activo:
-            _cancel_active_timer(valvula_id)
-
-        publish_command(valvula['topic_mqtt_comando'], comando)
-        estado_nuevo = 'abierta' if comando == 'abrir' else 'cerrada'
-
-        update_payload = {
-            'estado_actual': estado_nuevo,
-            'ultima_apertura': timezone.now().isoformat() if comando == 'abrir' else None,
-        }
-
-        supabase_client.update(
-            'valvula',
-            update_payload,
-            {'id_valvula': f'eq.{valvula_id}'},
-        )
-
-        razon = None
-        if comando == 'cerrar' and timer_ya_activo:
-            razon = 'Cierre manual durante temporizador'
-        elif comando == 'abrir' and duracion_seg:
-            razon = f'Apertura temporizada de {duracion_seg} segundos'
-
-        log_payload = {
-            'id_valvula': valvula['id_valvula'],
-            'accion': comando,
-            'estado_anterior': valvula.get('estado_actual') or 'desconocida',
-            'estado_nuevo': estado_nuevo,
-            'tipo_activacion': 'temporizado' if comando == 'abrir' and duracion_seg else 'manual',
-            'id_usuario': admin_supabase_id,
-            'fecha_hora': timezone.now().isoformat(),
-            'ip_dispositivo': request.META.get('REMOTE_ADDR'),
-            'origen_accion': 'web',
-            'duracion_programada': duracion_seg,
-            'duracion_real': duracion_seg if comando == 'abrir' and duracion_seg else None,
-            'razon': razon,
-        }
-
-        if comando == 'abrir' and duracion_seg:
-            timer_info = _start_timer_for_valvula(valvula_id, duracion_seg)
-        else:
-            timer_info = {
-                'timer_activo': False,
-                'timer_remaining': 0,
-                'timer_end_at': None,
-                'duracion_seg': 0,
-            }
-
-        log_row = supabase_client.insert('log_valvula', log_payload) or log_payload
+        valvula = resultado['valvula']
 
         if _json_requested(request):
             return JsonResponse({
                 'ok': True,
-                'id_valvula': valvula['id_valvula'],
-                'estado_anterior': valvula.get('estado_actual') or 'desconocida',
-                'estado_nuevo': estado_nuevo,
-                'accion': comando,
-                'tipo_activacion': log_payload['tipo_activacion'],
+                'id_valvula': resultado['id_valvula'],
+                'estado_anterior': resultado['estado_anterior'],
+                'estado_nuevo': resultado['estado_nuevo'],
+                'accion': resultado['accion'],
+                'tipo_activacion': resultado['tipo_activacion'],
                 'id_usuario': admin_supabase_id,
-                'ip_dispositivo': request.META.get('REMOTE_ADDR'),
-                'fecha_hora': log_row.get('fecha_hora', log_payload['fecha_hora']),
+                'ip_dispositivo': client_ip(request),
+                'fecha_hora': resultado['fecha_hora'],
                 'origen_accion': 'web',
                 'usuario_mostrar': request.user.get_full_name(),
                 'valvula_mostrar': valvula.get('nombre') or f"Válvula #{valvula['id_valvula']}",
-                'timer_activo': timer_info['timer_activo'],
-                'timer_end_at': timer_info['timer_end_at'],
-                'timer_remaining': timer_info['timer_remaining'],
-                'duracion_programada': duracion_seg,
+                'ultima_apertura': resultado['ultima_apertura'],
+                'timer_activo': resultado['timer_activo'],
+                'timer_end_at': resultado['timer_end_at'],
+                'timer_remaining': resultado['timer_remaining'],
+                'duracion_programada': resultado['duracion_programada'],
             })
+        return redirect('valvulas')
+    except ValvulaBloqueada as exc:
+        if _json_requested(request):
+            return JsonResponse({'ok': False, 'error': str(exc), 'bloqueada': True}, status=409)
+        messages.error(request, str(exc))
         return redirect('valvulas')
     except (MqttError, supabase_client.SupabaseError, ValueError, TypeError) as exc:
         if _json_requested(request):
@@ -1412,6 +1338,7 @@ def valvula_comando(request, valvula_id):
 
 
 @login_required(login_url='login')
+@rate_limit('perfil', '30/h', key='user')
 def usuario(request):
     profile_form = UsuarioProfileForm(
         request.POST if request.method == 'POST' else None,
@@ -1569,6 +1496,10 @@ def register(request):
     return render(request, 'App/register.html', {'form': form})
 
 
+def _es_json(request):
+    return (request.content_type or '').lower() == 'application/json'
+
+
 def _user_payload(user):
     return {
         'id': user.id_usuario,
@@ -1580,11 +1511,15 @@ def _user_payload(user):
     }
 
 
-@csrf_exempt
+# Sin protección CSRF a propósito: es un endpoint JSON sin sesión (no crea cookie ni usa la del navegador),
+# y exige Content-Type application/json, que un formulario de otro sitio no puede enviar sin CORS.
+@csrf_exempt  # NOSONAR: ver comentario anterior
 @require_http_methods(['POST'])
 @limitar('registro')
 def api_register(request):
     """Registro JSON para app móvil. Guarda el usuario en Supabase."""
+    if not _es_json(request):
+        return JsonResponse({'ok': False, 'error': 'Se espera Content-Type: application/json'}, status=415)
     try:
         data = json.loads(request.body.decode('utf-8'))
     except (json.JSONDecodeError, UnicodeDecodeError):
@@ -1603,11 +1538,14 @@ def api_register(request):
     return JsonResponse({'ok': True, 'user': _user_payload(user)}, status=201)
 
 
-@csrf_exempt
+# Igual que api_register: valida credenciales y responde JSON, sin iniciar sesión ni usar cookies.
+@csrf_exempt  # NOSONAR: endpoint JSON sin sesión, ver comentario de api_register
 @require_http_methods(['POST'])
 @limitar('acceso')
 def api_login(request):
     """Login JSON para app móvil. Valida credenciales contra Supabase."""
+    if not _es_json(request):
+        return JsonResponse({'ok': False, 'error': 'Se espera Content-Type: application/json'}, status=415)
     try:
         data = json.loads(request.body.decode('utf-8'))
     except (json.JSONDecodeError, UnicodeDecodeError):
@@ -1633,6 +1571,19 @@ def _clave_dispositivo_valida(request):
         return settings.DEBUG
     recibida = request.headers.get('X-Api-Key', '')
     return hmac.compare_digest(recibida.encode('utf-8'), esperada.encode('utf-8'))
+
+
+def _revisar_fuga_al_instante(sensor_id, vivienda_id, value):
+    """Las lecturas de flujo y presión pasan por el detector de fugas en vivo (PB026)."""
+    try:
+        sensor = next((s for s in sensors() if s.get('id_sensor') == sensor_id), None)
+        tipo = str((sensor or {}).get('tipo_sensor') or '').lower()
+        tipo = 'flujo' if ('flujo' in tipo or 'flow' in tipo) else 'presion' if ('presion' in tipo or 'pressure' in tipo) else None
+        if tipo:
+            from ml_engine.leaks.realtime import revisar_lectura
+            revisar_lectura(vivienda_id, tipo, value, id_sensor=sensor_id)
+    except Exception:
+        logger.exception('No se pudo revisar la lectura %s en busca de fugas', sensor_id)
 
 
 @csrf_exempt
@@ -1689,6 +1640,18 @@ def api_lectura(request):
             status=400,
         )
 
+    # Una lectura imposible para ese sensor (ruido o cable flojo) no se guarda.
+    from .ingesta_mqtt import lectura_imposible
+    try:
+        tipo_sensor = next(
+            (s.get('tipo_sensor') for s in sensors() if str(s.get('id_sensor')) == str(sensor_id)), None,
+        )
+    except Exception:
+        tipo_sensor = None
+    if lectura_imposible(tipo_sensor, value):
+        logger.warning('Lectura IoT imposible descartada: sensor %s (%s) = %s', sensor_id, tipo_sensor, value)
+        return JsonResponse({'ok': False, 'error': 'Valor fuera de lo que el sensor puede medir'}, status=422)
+
     payload = {
         'id_sensor': sensor_id,
         'fecha_registro': timestamp,
@@ -1705,6 +1668,7 @@ def api_lectura(request):
             {'ok': False, 'error': 'No se pudo guardar la lectura'},
             status=502,
         )
+    _revisar_fuga_al_instante(sensor_id, vivienda_id, value)
 
     return JsonResponse({'ok': True, 'lectura': row}, status=201)
 
@@ -1779,6 +1743,12 @@ def admin_panel(request):
         # En caso de fallo con Supabase, devolver listas vacías y permitir que la plantilla lo muestre
         lecturas, viviendas, sensores, reportes_pendientes = [], [], [], []
 
+    # Un sensor con una fuga detectada en vivo muestra ese estado (PB026, "Fuga crítica" / "Posible fuga").
+    from ml_engine.leaks.realtime import estados_sensores
+    en_vivo = estados_sensores()
+    sensores = [{**s, 'estado': en_vivo[s.get('id_sensor')]['estado']} if s.get('id_sensor') in en_vivo else s
+                for s in sensores]
+
     # Lookup de sensores por id para mostrar tipo/unidad/icono en la UI
     sensor_lookup = {}
     for sensor in sensores:
@@ -1804,12 +1774,21 @@ def admin_panel(request):
             'sensor_icon': icon_map.get(tipo, 'ti ti-devices'),
         })
 
+    # Consumo de cada usuario en lo que va del mes (PB032); si falla, el panel se muestra igual.
+    try:
+        desde, hasta, etiqueta = consumo_admin.periodo_desde_parametros({})
+        consumo_mes = {**consumo_admin.reporte(desde, hasta), 'etiqueta': etiqueta}
+    except Exception:
+        logger.warning('No se pudo calcular el consumo por usuario del panel', exc_info=True)
+        consumo_mes = None
+
     context = {
         'lecturas': enriched,
         'viviendas': viviendas,
         'sensores': sensores,
         'n_reportes_pendientes': len(reportes_pendientes),
         'ultima_actualizacion': 'hace unos segundos',
+        'consumo_mes': consumo_mes,
     }
     return render(request, 'App/admin_panel.html', context)
 

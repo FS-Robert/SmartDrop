@@ -25,7 +25,12 @@ urlpatterns = [
     path('v1/ml/predictions/run/', views_ops.PredictionRunView.as_view(), name='prediction_run'),
     path('v1/ml/predictions/status/', views_ops.PredictionStatusView.as_view(), name='prediction_status'),
     path('v1/ml/predictions/jobs/<str:job_id>/', views_ops.PredictionJobView.as_view(), name='prediction_job'),
+    path('v1/ml/predictions/history/', views_ops.PredictionHistoryView.as_view(), name='prediction_history'),
     path('v1/ml/leaks/', views_ops.LeakOverviewView.as_view(), name='leak_overview'),
     path('v1/ml/leaks/alerts/', views_ops.LeakAlertsView.as_view(), name='leak_alerts'),
     path('v1/ml/leaks/alerts/read/', views_ops.LeakAlertsReadView.as_view(), name='leak_alerts_read'),
+    path('v1/ml/leaks/alerts/<int:alert_id>/atendida/', views_ops.LeakAlertAttendView.as_view(), name='leak_alert_attend'),
+    path('v1/ml/leaks/pressure-threshold/', views_ops.LeakPressureThresholdView.as_view(), name='leak_pressure_threshold'),
+    path('v1/ml/leaks/night-test-mode/', views_ops.LeakNightTestModeView.as_view(), name='leak_night_test_mode'),
+    path('v1/ml/data-quality/', views_ops.DataQualityView.as_view(), name='data_quality'),
 ]

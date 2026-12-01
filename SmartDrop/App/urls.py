@@ -1,6 +1,7 @@
 from django.urls import path
 from . import views
-from . import i18n, views_reportes
+from . import i18n, views_consumo_admin, views_manual, views_registro_manual, views_reportes
+from .asistente import vistas as asistente
 
 urlpatterns = [
     path('i18n/<str:idioma>.js', i18n.catalogo_js, name='i18n_js'),
@@ -25,10 +26,14 @@ urlpatterns = [
     path('retroalimentacion/',  views.retroalimentacion,  name='retroalimentacion'),
     path('recomendaciones/',    views.recomendaciones,    name='recomendaciones'),
     path('valvulas/',           views.valvulas,           name='valvulas'),
-    path('valvula/<str:valvula_id>/comando/', views.valvula_comando, name='valvula_comando'),
+    path('valvula/<int:valvula_id>/comando/', views.valvula_comando, name='valvula_comando'),
     path('usuario/',            views.usuario,            name='usuario'),
     path('usuario/preferencias/', views.usuario_preferencias, name='usuario_preferencias'),
     path('vincular-vivienda/',  views.vincular_vivienda,  name='vincular_vivienda'),
+    path('manual/',             views_manual.manual_usuario, name='manual_usuario'),
+    path('manual-admin/',       views_manual.manual_admin,   name='manual_admin'),
+    path('manual-tecnico/',     views_manual.manual_tecnico, name='manual_tecnico'),
+    path('manual-tecnico/postman/', views_manual.manual_tecnico_postman, name='manual_tecnico_postman'),
 
     # ── Sistema de reportes de usuarios ──
     path('reportar/',           views_reportes.reportes_panel,      name='reportes_panel'),
@@ -38,9 +43,26 @@ urlpatterns = [
     path('adjuntos/<int:reporte_id>/<str:nombre>', views_reportes.adjunto_archivo, name='reporte_adjunto_archivo'),
     path('comunidad/',          views_reportes.reportes_comunidad,  name='reportes_comunidad'),
     path('alertas/',            views_reportes.alertas_historial,   name='alertas_historial'),
+    path('registro-manual/',    views_registro_manual.registro_manual, name='registro_manual'),
     path('alertas/export/',     views_reportes.alertas_export,      name='alertas_export'),
+    path('alertas/<int:alerta_id>/estado/', views_reportes.alerta_cambiar_estado, name='alerta_cambiar_estado'),
     path('admin-reportes/',     views_reportes.admin_reportes,      name='admin_reportes'),
+    path('admin-reportes/nuevos/', views_reportes.admin_reportes_nuevos, name='admin_reportes_nuevos'),
     path('admin-reportes/export/', views_reportes.admin_reportes_export, name='admin_reportes_export'),
     path('admin-reportes/<int:reporte_id>/actualizar/', views_reportes.admin_reporte_update, name='admin_reporte_update'),
-    
+
+    # ── Consumo por usuario y por zona para el admin (PB032) ──
+    path('admin-consumo/',      views_consumo_admin.admin_consumo,          name='admin_consumo'),
+    path('admin-consumo/exportar/', views_consumo_admin.admin_consumo_exportar, name='admin_consumo_exportar'),
+    path('admin-consumo/vivienda/<int:id_vivienda>/', views_consumo_admin.admin_consumo_usuario,
+         name='admin_consumo_usuario'),
+
+    # ── Gotita, la asistente ──
+    path('asistente/turno/',    asistente.turno_web,              name='asistente_turno'),
+    path('asistente/avisos/',   asistente.avisos_web,             name='asistente_avisos'),
+    path('asistente/voz/',      asistente.voz_web,                name='asistente_voz'),
+    path('asistente/dictado/',  asistente.dictado_web,            name='asistente_dictado'),
+    path('asistente/conversaciones/', asistente.conversaciones_web, name='asistente_conversaciones'),
+    path('asistente/conversaciones/<int:conversacion_id>/', asistente.conversacion_web,
+         name='asistente_conversacion'),
 ]

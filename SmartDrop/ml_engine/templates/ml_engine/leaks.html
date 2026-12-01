@@ -18,6 +18,32 @@
 <p id="monitor-chip" class="live live--off monitor-chip off" aria-live="polite">Cargando estado del monitor…</p>
 <div id="ml-feedback" aria-live="polite"></div>
 
+<section class="panel night-test" aria-labelledby="modo-prueba-titulo">
+  <div class="leak-top">
+    <div>
+      <h2 class="panel-title" id="modo-prueba-titulo"><i class="ti ti-moon" aria-hidden="true"></i> Detección en vivo · Modo de Prueba Nocturna</h2>
+      <p class="leak-meta" id="night-test-help">Cada lectura de flujo y presión se revisa al llegar. De noche se avisa si el agua corre sin parar.</p>
+    </div>
+    <label class="night-test-switch">
+      <input type="checkbox" id="night-test-toggle" role="switch" aria-describedby="night-test-help">
+      <span id="night-test-label">Apagado</span>
+    </label>
+  </div>
+</section>
+
+<section class="panel pressure-threshold" aria-labelledby="umbral-titulo">
+  <h2 class="panel-title" id="umbral-titulo"><i class="ti ti-gauge" aria-hidden="true"></i> Umbral de Alerta de Presión</h2>
+  <p class="leak-meta" id="umbral-ayuda">Si la presión cae de golpe por debajo de este valor mientras el agua sigue corriendo, se registra "Fuga Crítica por Presión".</p>
+  <form id="umbral-form" class="umbral-form" novalidate>
+    <div class="field">
+      <label class="field-label" for="umbral-kpa">Umbral (kPa)</label>
+      <input type="number" id="umbral-kpa" name="umbral_kpa" class="field-input num" step="0.1" min="0.5" max="500" inputmode="decimal" required aria-describedby="umbral-ayuda umbral-estado">
+    </div>
+    <button type="submit" class="btn btn--primary" id="umbral-guardar">Guardar umbral</button>
+  </form>
+  <p class="field-hint" id="umbral-estado" aria-live="polite"></p>
+</section>
+
 <section class="section" aria-labelledby="avisos-titulo">
   <div class="section-head leak-top">
     <h2 class="section-title" id="avisos-titulo">Avisos de fuga</h2>
@@ -41,6 +67,10 @@
   const LEAKS_URL = "{% url 'ml_engine:leak_overview' %}";
   const ALERTS_URL = "{% url 'ml_engine:leak_alerts' %}";
   const READ_URL = "{% url 'ml_engine:leak_alerts_read' %}";
+  const ATTEND_URL = "{% url 'ml_engine:leak_alert_attend' 0 %}".replace('/0/', '/__ID__/');
+  // Primero las más graves (PB034): crítica, alta, media, baja; dentro de cada una, la más reciente.
+  const SEVERIDAD = { critica: 0, alta: 1, media: 2, baja: 3 };
+  const SEVERIDAD_TEXTO = { critica: 'Crítica', alta: 'Alta', media: 'Media', baja: 'Baja' };
   const RUN_URL = "{% url 'ml_engine:prediction_run' %}";
   const JOB_URL = "{% url 'ml_engine:prediction_job' 'JOBID' %}".replace('JOBID', '__ID__');
   const DATA_LABEL = {
@@ -166,22 +196,51 @@
       box.innerHTML = '<div class="panel"><div class="empty"><span class="icon-chip icon-chip--lg icon-chip--ok" aria-hidden="true"><i class="ti ti-check"></i></span><h3>Sin avisos de fuga</h3><p>Cuando el monitor detecte una posible fuga, el aviso aparecerá aquí.</p></div></div>';
       return;
     }
-    box.innerHTML = data.alertas.map((a) => `
-      <article class="panel alert-item ${a.leida ? 'leida' : ''}" id="alerta-${a.id_alerta}">
+    const rango = (a) => SEVERIDAD[a.prioridad] ?? 9;
+    const activas = data.alertas.filter((a) => !a.atendida)
+      .sort((x, y) => rango(x) - rango(y) || String(y.fecha).localeCompare(String(x.fecha)));
+    const atendidas = data.alertas.filter((a) => a.atendida);
+    const tarjeta = (a) => {
+      const grave = a.prioridad === 'critica' || a.prioridad === 'alta';
+      const severidad = SEVERIDAD_TEXTO[a.prioridad] ? pill(grave ? 'bad' : 'warn', `Severidad ${SEVERIDAD_TEXTO[a.prioridad]}`) : '';
+      return `
+      <article class="panel alert-item ${a.leida ? 'leida' : ''} ${a.atendida ? 'atendida' : ''} ${a.prioridad === 'critica' && !a.atendida ? 'alert-item--critica' : ''}" id="alerta-${a.id_alerta}">
         <div class="leak-top">
           <div class="leak-who">
-            <p class="leak-name">${esc(a.nic)} ${a.leida ? pill('none', 'Leído') : pill('bad', 'Nuevo')}</p>
+            <p class="leak-name">${esc(a.titulo || 'Posible Fuga')} · ${esc(a.nic)} ${a.atendida ? pill('ok', 'Resuelta') : severidad} ${a.leida ? pill('none', 'Leído') : pill('bad', 'Nuevo')}${a.tiempo_real ? ' ' + pill('info', 'En vivo') : ''}${a.modo_prueba ? ' ' + pill('warn', 'Modo de prueba') : ''}</p>
             <p class="leak-meta">${place(a)}. ${when(a.fecha)}</p>
           </div>
-          ${a.probabilidad != null ? probability(a.probabilidad * 100, a.leida ? 'anil' : 'bad') : ''}
+          ${a.probabilidad != null ? probability(a.probabilidad * 100, a.leida || a.atendida ? 'anil' : 'bad') : ''}
         </div>
         <p class="leak-summary">${esc(a.resumen)}</p>
         ${keyFacts(a.metricas || {}, a.inicio)}
         <p class="leak-action"><strong>Qué hacer:</strong> ${esc(a.accion)}</p>
         ${detailsBlock(a.causas, a.metricas, a.titular, a.telefono)}
-      </article>`).join('');
+        ${a.atendida ? '' : `<div class="alert-item-actions"><button type="button" class="btn btn--secondary btn--sm" data-atender="${a.id_alerta}"><i class="ti ti-check" aria-hidden="true"></i>Marcar como atendida</button></div>`}
+      </article>`;
+    };
+    box.innerHTML = (activas.length ? activas.map(tarjeta).join('')
+      : notice('ok', 'No hay fugas activas. Todas las fugas avisadas ya fueron atendidas.'))
+      + (atendidas.length ? `<details class="leak-details alert-atendidas"><summary>Fugas atendidas (${atendidas.length})</summary>${atendidas.map(tarjeta).join('')}</details>` : '');
     if (location.hash) { const target = document.querySelector(location.hash); if (target) target.scrollIntoView({ block: 'center' }); }
   }
+
+  // "Marcar como atendida": la fuga pasa a Resuelta y sale de la lista de fugas activas (PB034).
+  document.getElementById('alerts-box').addEventListener('click', async (event) => {
+    const boton = event.target.closest('[data-atender]');
+    if (!boton) return;
+    boton.disabled = true;
+    const response = await fetch(ATTEND_URL.replace('__ID__', boton.dataset.atender), { method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() }, body: '{}' });
+    if (!response.ok) {
+      boton.disabled = false;
+      const data = await response.json().catch(() => ({}));
+      boton.insertAdjacentHTML('afterend', `<span class="leak-meta">${esc(data.error || 'No se pudo guardar. Inténtalo de nuevo.')}</span>`);
+      return;
+    }
+    await loadAlerts();
+    if (window.SmartDropLeakAlerts) window.SmartDropLeakAlerts.refresh();
+  });
 
   document.getElementById('mark-read').addEventListener('click', async () => {
     await fetch(READ_URL, { method: 'POST', credentials: 'same-origin',
@@ -209,6 +268,80 @@
     }
   });
 
+  // Modo de Prueba Nocturna: el flujo sostenido cuenta como fuga nocturna a cualquier hora (PB026).
+  const NIGHT_URL = "{% url 'ml_engine:leak_night_test_mode' %}";
+  const nightToggle = document.getElementById('night-test-toggle');
+  const nightLabel = document.getElementById('night-test-label');
+  const nightHelp = document.getElementById('night-test-help');
+  function paintNight(data) {
+    nightToggle.checked = !!data.activo;
+    nightLabel.textContent = data.activo ? 'Encendido' : 'Apagado';
+    nightHelp.textContent = data.activo
+      ? `Modo de prueba encendido: si el flujo pasa de ${data.flujo_minimo_lpm} L/min durante ${data.segundos_con_flujo} s, se registra "Posible Fuga" aunque sea de día.`
+      : `Cada lectura se revisa al llegar. De ${data.horario} se avisa si el flujo pasa de ${data.flujo_minimo_lpm} L/min durante ${data.segundos_con_flujo} s; a cualquier hora, si la presión cae de golpe por debajo de ${data.umbral_presion_kpa} kPa con el flujo constante.`;
+  }
+  async function loadNight() {
+    const response = await fetch(NIGHT_URL, { credentials: 'same-origin' });
+    if (response.ok) paintNight(await response.json());
+  }
+  nightToggle.addEventListener('change', async () => {
+    nightToggle.disabled = true;
+    try {
+      const response = await fetch(NIGHT_URL, { method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() }, body: JSON.stringify({ activo: nightToggle.checked }) });
+      if (response.ok) paintNight(await response.json());
+    } finally {
+      nightToggle.disabled = false;
+    }
+  });
+  // PB060: Umbral de Alerta de Presión, lo decide el administrador.
+  const UMBRAL_URL = "{% url 'ml_engine:leak_pressure_threshold' %}";
+  const umbralForm = document.getElementById('umbral-form');
+  const umbralInput = document.getElementById('umbral-kpa');
+  const umbralEstado = document.getElementById('umbral-estado');
+  const umbralBoton = document.getElementById('umbral-guardar');
+  function paintUmbral(data, texto) {
+    umbralInput.value = data.umbral_kpa;
+    umbralInput.min = data.minimo_kpa;
+    umbralInput.max = data.maximo_kpa;
+    umbralEstado.textContent = texto || `Umbral actual: ${data.umbral_kpa} kPa.`;
+    umbralEstado.classList.remove('is-error');
+  }
+  async function loadUmbral() {
+    try {
+      const response = await fetch(UMBRAL_URL, { credentials: 'same-origin' });
+      if (response.ok) paintUmbral(await response.json());
+      else umbralEstado.textContent = 'No se pudo cargar el umbral actual.';
+    } catch (error) {
+      umbralEstado.textContent = 'Sin conexión: no se pudo cargar el umbral actual.';
+    }
+  }
+  umbralForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    umbralBoton.disabled = true;
+    umbralBoton.classList.add('is-loading');
+    try {
+      const response = await fetch(UMBRAL_URL, { method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+        body: JSON.stringify({ umbral_kpa: umbralInput.value }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'No se pudo guardar el umbral.');
+      paintUmbral(data, `Guardado. Umbral actual: ${data.umbral_kpa} kPa.`);
+      loadNight();  // El texto del detector en vivo también menciona el umbral.
+    } catch (error) {
+      umbralEstado.textContent = error.message === 'Failed to fetch' ? 'Sin conexión: no se guardó el umbral.' : error.message;
+      umbralEstado.classList.add('is-error');
+    } finally {
+      umbralBoton.disabled = false;
+      umbralBoton.classList.remove('is-loading');
+    }
+  });
+
+  // Un aviso nuevo llega por WebSocket: se recarga la lista sin esperar.
+  window.addEventListener('smartdrop:leak-alert', () => { loadAlerts(); loadLeaks(); });
+
+  loadNight();
+  loadUmbral();
   loadLeaks();
   loadAlerts();
 }());

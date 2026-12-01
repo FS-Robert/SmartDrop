@@ -184,11 +184,11 @@ def _avisos_guardados(request, prefs):
         'id_usario_destino': f'eq.{user_id}', 'fecha_envio': f'gte.{desde}',
         'estado_visualizacion': 'eq.no_leida', 'order': 'fecha_envio.desc', 'limit': '50',
     })
-    ids = [str(n['id_alerta']) for n in notificaciones if n.get('id_alerta')]
+    ids = [str(n['id_alerta']) for n in notificaciones if str(n.get('id_alerta') or '').isdigit()]
     if not ids:
         return []
     alertas = supabase_client.select('alerta', 'id_alerta,tipo_alerta,mensaje,fecha_creacion,datos_adicionales', {
-        'id_alerta': f"in.({','.join(ids)})", 'limit': str(len(ids)),
+        'id_alerta': supabase_client.ids_in(ids), 'limit': str(len(ids)),
     })
     avisos = []
     for alerta in preferencias.filtrar_alertas(alertas, prefs):
@@ -201,8 +201,9 @@ def _avisos_guardados(request, prefs):
             'tipo': 'alerta',
             'categoria': preferencias.categoria_alerta(tipo) or tipo,
             'estado': 'nueva',
-            'titulo': 'Reporte semanal de consumo' if tipo == preferencias.WEEKLY_REPORT_ORIGIN
-            else tipo.replace('_', ' ').capitalize() or 'Alerta',
+            # "Fuga detectada en su sector" (PB027) trae su propio título.
+            'titulo': extra.get('titulo') or ('Reporte semanal de consumo' if tipo == preferencias.WEEKLY_REPORT_ORIGIN
+                                              else tipo.replace('_', ' ').capitalize() or 'Alerta'),
             'mensaje': (alerta.get('mensaje') or '').split('\n')[0],
             'fecha': alerta.get('fecha_creacion'),
         })
@@ -214,6 +215,7 @@ class MobileNotificacionesView(APIView):
 
     `sensor:*` trae el estado actual de cada parámetro (la app avisa cuando pasa de Normal a Alta/Baja);
     `alerta:*` son alertas nuevas dirigidas al usuario (la app avisa una sola vez por id).
+    Si la app lo pide, los avisos fuera de lo normal traen también la frase corta de Gotita.
     """
     permission_classes = [IsAuthenticatedUser]
 
@@ -225,4 +227,9 @@ class MobileNotificacionesView(APIView):
         except supabase_client.SupabaseError:
             logger.exception('No se pudieron preparar los avisos móviles')
             return Response({'error': 'No se pudieron cargar los avisos.'}, status=status.HTTP_502_BAD_GATEWAY)
+        if request.query_params.get('gotita') == '1':
+            from ..asistente.avisos import con_texto_de_gotita
+            avisos = con_texto_de_gotita(
+                avisos, 'admin' if is_admin(request.user) else 'user', prefs.idioma or 'es', para=request.user,
+            )
         return Response({'ok': True, 'preferencias': preferencias.como_dict(prefs), 'avisos': avisos})

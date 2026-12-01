@@ -64,6 +64,8 @@
         {% if tip.completado %}Completado{% else %}Marcar como completado{% endif %}
       </button>
     </li>
+    {% empty %}
+    <li class="empty"><p>Todavía no hay recomendaciones para ti. Vuelve cuando tengas unos días de consumo registrado.</p></li>
     {% endfor %}
   </ul>
 </section>

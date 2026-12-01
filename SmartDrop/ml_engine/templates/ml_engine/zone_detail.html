@@ -1,18 +1,19 @@
 {% extends 'App/base.html' %}
 {% load static %}
-{% block title %}{{ zone.name }} — Predicción{% endblock %}
+{% block title %}{{ nombre_tanque }} — Predicción{% endblock %}
 {% block nav_ml %}active{% endblock %}
 {% block extra_css %}<link rel="stylesheet" href="{% static 'App/css/pages/prediccion.css' %}?v=20261018-agua1">{% endblock %}
 
 {% block content %}
 <nav class="breadcrumb" aria-label="Ruta">
   <a href="{% url 'ml_engine:dashboard' %}">Predicción de suministro</a>
-  <span aria-current="page">{{ zone.name }}</span>
+  <span aria-current="page">{{ nombre_tanque }}</span>
 </nav>
 
-<header class="page-head">
+<header class="page-head page-head--agua agua-escena">
+  {% include 'App/_agua_fondo.html' %}
   <div>
-    <h1 class="page-title">{{ zone.name }}</h1>
+    <h1 class="page-title">{{ nombre_tanque }}</h1>
     <p class="page-lede">Cuánta agua le queda a este tanque y cuándo podría llegar al nivel crítico.</p>
   </div>
   <div class="page-actions">
@@ -31,61 +32,102 @@
     {% for home in homes %}
       <div><dt>Vivienda</dt><dd>{{ home.meta.nic }}<br><span class="muted">{{ home.meta.titular }}</span></dd></div>
       <div><dt>Dirección</dt><dd>{{ home.meta.direccion }} ({{ home.meta.zona }})</dd></div>
-      <div><dt>Consumo estimado (próxima hora)</dt><dd><span id="forecast-{{ home.id }}" data-home-id="{{ home.id }}">Calculando…</span></dd></div>
+      <div><dt>Consumo estimado (próxima hora)</dt><dd><span id="forecast-{{ home.id }}" data-home-id="{{ home.id }}" class="skeleton skeleton--texto">Calculando…</span></dd></div>
+    {% empty %}
+      <div><dt>Viviendas</dt><dd class="muted">Todavía no hay viviendas conectadas a este tanque.</dd></div>
     {% endfor %}
-    <div id="pump-info" style="display:none;"><dt>Bomba</dt><dd><span></span></dd></div>
   </dl>
 </section>
 
 <section class="panel chart-wrap" aria-labelledby="proyeccion-titulo">
   <h2 class="panel-title" id="proyeccion-titulo">Nivel proyectado del tanque</h2>
   <p class="muted zone-chart-note">La línea es el nivel esperado; la franja muestra entre qué valores probablemente estará.</p>
+  <div class="zone-chart-estado zone-chart-estado--cargando" id="tank-chart-estado" aria-live="polite"><span class="skeleton skeleton--bloque" role="img" aria-label="Cargando la proyección…"></span></div>
   <div class="zone-chart"><canvas id="tankChart" role="img" aria-label="Nivel proyectado del tanque en litros"></canvas></div>
+  <p class="muted zone-actualizado" id="zone-actualizado" aria-live="off"></p>
 </section>
 {% endblock %}
 
 {% block extra_js %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js" integrity="sha384-FcQlsUOd0TJjROrBxhJdUhXTUgNJQxTMcxZe6nHbaEfFL1zjQ+bq/uRoBQxb0KMo" crossorigin="anonymous"></script>
-<script src="{% static 'App/js/sd_charts.js' %}?v=20261018-agua1"></script>
+<script src="{% static 'App/js/sd_charts.js' %}?v=20261130-2"></script>
 <script>
-const zoneId = {{ zone.id }};
+(function () {
+  const zoneId = {{ zone.id }};
+  // PB058: las gráficas y el aviso se actualizan solos cada minuto, sin recargar la página.
+  const REFRESCO_MS = 60000;
+  const chartBox = document.getElementById('tank-chart-estado');
+  const actualizado = document.getElementById('zone-actualizado');
+  let chart = null;
 
-(async function loadTrajectory() {
-  const resp = await fetch(`/v1/ml/zones/${zoneId}/tank-trajectory/`, {credentials: 'same-origin'});
-  if (!resp.ok) return;
-  const data = await resp.json();
-  const labels = data.trajectory.map(p => new Date(p.target_ts).toLocaleString('es-SV', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }));
-  const ctx = document.getElementById('tankChart').getContext('2d');
-  const chart = new Chart(ctx, {
-    type: 'line',
-    data: {
-      labels,
-      datasets: [
-        {label: 'Nivel máximo esperado', data: data.trajectory.map(p => p.p90_litros), borderColor: SDCharts.alpha('agua', 0.45), borderDash: [4, 4], borderWidth: 1.5, backgroundColor: SDCharts.alpha('agua', 0.12), fill: '+2'},
-        {label: 'Nivel esperado', data: data.trajectory.map(p => p.p50_litros), borderColor: SDCharts.color('agua')},
-        {label: 'Nivel mínimo esperado', data: data.trajectory.map(p => p.p10_litros), borderColor: SDCharts.alpha('agua', 0.45), borderDash: [4, 4], borderWidth: 1.5},
-      ],
-    },
-    options: {
-      responsive: true,
-      interaction: { mode: 'index', intersect: false },
-      plugins: { legend: { position: 'bottom' } },
-      scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 8, maxRotation: 0 } }, y: { ticks: { callback: (v) => `${v} L` } } },
-    },
-  });
-  chart.$sdRecolor = () => {
-    const [hi, mid, lo] = chart.data.datasets;
-    hi.borderColor = SDCharts.alpha('agua', 0.45); hi.backgroundColor = SDCharts.alpha('agua', 0.12);
-    mid.borderColor = SDCharts.color('agua'); lo.borderColor = SDCharts.alpha('agua', 0.45);
-  };
-})();
+  function estadoGrafica(texto, conReintento) {
+    chartBox.hidden = !texto;
+    chartBox.classList.remove('zone-chart-estado--cargando');
+    chartBox.innerHTML = '';
+    if (!texto) return;
+    const p = document.createElement('p');
+    p.textContent = texto;
+    chartBox.appendChild(p);
+    if (conReintento) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn btn--secondary btn--sm';
+      b.textContent = 'Reintentar';
+      b.addEventListener('click', () => { estadoGrafica('Cargando la proyección…'); loadTrajectory(); });
+      chartBox.appendChild(b);
+    }
+  }
 
-(async function loadShortage() {
-  const resp = await fetch(`/v1/ml/zones/${zoneId}/shortage-prediction/`, {credentials: 'same-origin'});
-  if (!resp.ok) return;
-  const data = await resp.json();
+  async function loadTrajectory() {
+    let data;
+    try {
+      const resp = await fetch(`/v1/ml/zones/${zoneId}/tank-trajectory/`, { credentials: 'same-origin' });
+      if (!resp.ok) throw new Error();
+      data = await resp.json();
+    } catch (e) {
+      if (!chart) estadoGrafica('No se pudo cargar la proyección del tanque.', true);
+      return;
+    }
+    const puntos = data.trajectory || [];
+    if (!puntos.length) {
+      estadoGrafica('Todavía no hay proyección para este tanque. Usa "Realizar predicciones" en el panel de suministro.');
+      return;
+    }
+    estadoGrafica('');
+    const labels = puntos.map(p => new Date(p.target_ts).toLocaleString('es-SV', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }));
+    const series = [puntos.map(p => p.p90_litros), puntos.map(p => p.p50_litros), puntos.map(p => p.p10_litros)];
+    if (chart) {
+      // Ya existe: solo se cambian los datos, así no parpadea.
+      chart.data.labels = labels;
+      chart.data.datasets.forEach((ds, i) => { ds.data = series[i]; });
+      chart.update('none');
+      return;
+    }
+    chart = new Chart(document.getElementById('tankChart').getContext('2d'), {
+      type: 'line',
+      data: {
+        labels,
+        datasets: [
+          {label: 'Nivel máximo esperado', data: series[0], borderColor: SDCharts.alpha('agua', 0.45), borderDash: [4, 4], borderWidth: 1.5, backgroundColor: SDCharts.alpha('agua', 0.12), fill: '+2'},
+          {label: 'Nivel esperado', data: series[1], borderColor: SDCharts.color('agua')},
+          {label: 'Nivel mínimo esperado', data: series[2], borderColor: SDCharts.alpha('agua', 0.45), borderDash: [4, 4], borderWidth: 1.5},
+        ],
+      },
+      options: {
+        responsive: true,
+        interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { position: 'bottom' } },
+        scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 8, maxRotation: 0 } }, y: { ticks: { callback: (v) => `${v} L` } } },
+      },
+    });
+    chart.$sdRecolor = () => {
+      const [hi, mid, lo] = chart.data.datasets;
+      hi.borderColor = SDCharts.alpha('agua', 0.45); hi.backgroundColor = SDCharts.alpha('agua', 0.12);
+      mid.borderColor = SDCharts.color('agua'); lo.borderColor = SDCharts.alpha('agua', 0.45);
+    };
+  }
+
   const banner = document.getElementById('shortage-banner');
-  const pred = data.shortage_prediction;
   const MOD = { critico: 'bad', alto: 'bad', medio: 'warn', bajo: 'ok' };
   const LABEL = { critico: 'Riesgo crítico', alto: 'Riesgo alto', medio: 'Riesgo medio', bajo: 'Riesgo bajo' };
   function paint(mod, title, text) {
@@ -94,41 +136,61 @@ const zoneId = {{ zone.id }};
     banner.querySelector('.notice-title').textContent = title;
     banner.querySelector('.zone-banner-text').textContent = text;
   }
-  if (!pred) {
-    paint('info', 'Sin predicción todavía', 'Usa "Realizar predicciones" en el panel de suministro para calcularla.');
-    return;
-  }
-  const pct = (pred.probabilidad_desabasto_horizonte * 100).toFixed(0);
-  const mod = MOD[pred.nivel_riesgo] || 'info';
-  const label = LABEL[pred.nivel_riesgo] || `Riesgo ${pred.nivel_riesgo}`;
-  if (pred.nivel_riesgo === 'critico') {
-    paint(mod, label, 'El tanque ya está en o por debajo del nivel crítico.');
-  } else if (pred.median_hours_to_shortage == null) {
-    paint(mod, label, `No se espera desabasto en las próximas ${pred.horizonte_horas} h (probabilidad ${pct} %).`);
-  } else {
-    paint(mod, label, `Llegaría al nivel crítico en unas ${Math.round(pred.median_hours_to_shortage)} h ` +
-      `(entre ${Math.round(pred.p10_hours_to_shortage)} y ${Math.round(pred.p90_hours_to_shortage)} h). ` +
-      `Probabilidad dentro de las próximas ${pred.horizonte_horas} h: ${pct} %.`);
-  }
-  const d = pred.details || {};
-  if (d.bomba_sin_recargar_ahora != null) {
-    const box = document.getElementById('pump-info');
-    box.style.display = '';
-    box.querySelector('span').textContent = d.bomba_sin_recargar_ahora
-      ? 'No está recargando aunque el nivel ya bajó del umbral de arranque'
-      : `Operando normal (arranca con ≈ ${Number(d.umbral_arranque_bomba_l).toFixed(1)} L y se detiene con ≈ ${Number(d.umbral_paro_bomba_l).toFixed(1)} L)`;
-  }
-})();
 
-document.querySelectorAll('[data-home-id]').forEach(async (cell) => {
-  const homeId = cell.dataset.homeId;
-  try {
-    const resp = await fetch(`/v1/ml/homes/${homeId}/consumption-forecast/`, {credentials: 'same-origin'});
-    if (!resp.ok) { cell.textContent = 'Sin datos'; return; }
-    const data = await resp.json();
-    const latest = data.forecasts[0];
-    cell.textContent = latest ? `${latest.p50.toFixed(2)} L (entre ${latest.p10.toFixed(2)} y ${latest.p90.toFixed(2)} L)` : 'Sin datos';
-  } catch (e) { cell.textContent = 'No se pudo calcular'; }
-});
+  async function loadShortage() {
+    let data;
+    try {
+      const resp = await fetch(`/v1/ml/zones/${zoneId}/shortage-prediction/`, { credentials: 'same-origin' });
+      if (!resp.ok) throw new Error();
+      data = await resp.json();
+    } catch (e) {
+      if (!banner.textContent.trim()) paint('warn', 'No se pudo cargar el riesgo de desabasto', 'Se volverá a intentar en un minuto.');
+      return;
+    }
+    const pred = data.shortage_prediction;
+    if (!pred) {
+      paint('info', 'Sin predicción todavía', 'Usa "Realizar predicciones" en el panel de suministro para calcularla.');
+      return;
+    }
+    const pct = (pred.probabilidad_desabasto_horizonte * 100).toFixed(0);
+    const mod = MOD[pred.nivel_riesgo] || 'info';
+    const label = LABEL[pred.nivel_riesgo] || `Riesgo ${pred.nivel_riesgo}`;
+    if (pred.nivel_riesgo === 'critico') {
+      paint(mod, label, 'El tanque ya está en o por debajo del nivel crítico.');
+    } else if (pred.median_hours_to_shortage == null) {
+      paint(mod, label, `No se espera desabasto en las próximas ${pred.horizonte_horas} h (probabilidad ${pct} %).`);
+    } else {
+      paint(mod, label, `Llegaría al nivel crítico en unas ${Math.round(pred.median_hours_to_shortage)} h ` +
+        `(entre ${Math.round(pred.p10_hours_to_shortage)} y ${Math.round(pred.p90_hours_to_shortage)} h). ` +
+        `Probabilidad dentro de las próximas ${pred.horizonte_horas} h: ${pct} %.`);
+    }
+  }
+
+  function loadForecasts() {
+    document.querySelectorAll('[data-home-id]').forEach(async (cell) => {
+      // Al llegar el dato (o el error) se quita la silueta gris.
+      const listo = () => cell.classList.remove('skeleton', 'skeleton--texto');
+      try {
+        const resp = await fetch(`/v1/ml/homes/${cell.dataset.homeId}/consumption-forecast/`, { credentials: 'same-origin' });
+        listo();
+        if (!resp.ok) { cell.textContent = 'Sin datos'; return; }
+        const data = await resp.json();
+        const latest = data.forecasts[0];
+        cell.textContent = latest ? `${latest.p50.toFixed(2)} L (entre ${latest.p10.toFixed(2)} y ${latest.p90.toFixed(2)} L)` : 'Sin datos';
+      } catch (e) { listo(); cell.textContent = 'No se pudo calcular'; }
+    });
+  }
+
+  async function refrescar() {
+    await Promise.all([loadTrajectory(), loadShortage()]);
+    loadForecasts();
+    actualizado.textContent = `Actualizado a las ${new Date().toLocaleTimeString('es-SV', { hour: '2-digit', minute: '2-digit' })}. Se actualiza solo cada minuto.`;
+  }
+
+  refrescar();
+  // Con la pestaña escondida no se gasta internet; al volver se pone al día.
+  window.setInterval(() => { if (!document.hidden) refrescar(); }, REFRESCO_MS);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refrescar(); });
+}());
 </script>
 {% endblock %}
